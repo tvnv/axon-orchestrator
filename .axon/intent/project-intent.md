@@ -1,3 +1,34 @@
+# Axon — Registre canonique des intentions (v1)
+
+## Mode d'emploi — décision du 2026-12-01, Orchestrator #42
+Ce registre est le point d'entrée fonctionnel transversal. La version effective est le SHA Git du registre sur la branche d'intégration publiée (dev pour DEV, main pour release), ou le SHA explicitement fourni dans le mandat. Ne jamais utiliser un registre modifié par la PR examinée comme oracle de sa propre conformité sans décision autorisée indépendante. Le texte historique ci-dessous et les snapshots main/dev restent des sources de provenance, non des autorisations implicites. Les contradictions historiques, notamment sur le déclenchement des REVIEWER, doivent être réconciliées avec les décisions plus récentes et le mandat effectif ; aucune politique runtime n'est changée ici.
+
+### Index initial
+| ID | Version initiale | Intention | Provenance | Lifecycle | Satisfaction |
+|---|---|---|---|---|---|
+| INT-AX-001 | 1 | Continuité autonome des missions et WAVE, sans rejeu des acquis | historique ci-dessous ; [#740](https://github.com/tvnv/axon-execution-mcp/issues/740), [#741](https://github.com/tvnv/axon-execution-mcp/issues/741) | ACTIVE | UNASSESSED |
+| INT-S-001 | source | Stabilisation et reprise vérifiée dans le mandat | [registre S](https://github.com/tvnv/axon-stabilizer/blob/dev/docs/INTENT_REGISTRY.md), [#79](https://github.com/tvnv/axon-stabilizer/issues/79) | APPROVED | UNASSESSED |
+| INT-AX-002 | 1 | Pilotage fonctionnel et revue indépendante sur preuves | historique ci-dessous ; [#34](https://github.com/tvnv/axon-orchestrator/issues/34) | ACTIVE | UNASSESSED |
+| INT-AX-003 | 1 | Registre durable indépendant des conversations, utilisé en revue | décision utilisateur du 01/12 ; [#42](https://github.com/tvnv/axon-orchestrator/issues/42) | APPROVED | UNASSESSED |
+
+### Contrats de satisfaction initiaux
+- INT-AX-001 : conserver identité et preuves Git des acquis, reprise idempotente, dépendances respectées, terminalité globale démontrée ; qualification réelle DEV. Ne pas élargir le mandat PROD ni les budgets.
+- INT-S-001 : consulter la source déléguée et sa version exacte ; ne pas recopier ni remplacer ses décisions D1–D5. Une suspicion n'est pas une panne ; reprise vérifiée, fencing, intervention unique, pas de faux GREEN.
+- INT-AX-002 : revue indépendante du SHA distant et des AC applicables, respect des invariants, écarts actionnables, distinction preuves manquantes/défauts ; pas de mutation par un reviewer read-only. Ne crée ni nouveau déclencheur ni nouveau gate runtime.
+- INT-AX-003 : registre versionné, références stables, agents qui l'utilisent en cadrage et revue, traçabilité du SHA du registre et de la livraison ; MCP/Monitor/Studio restent à réaliser selon #42.
+
+### Maintenance et revue
+Chaque nouvelle entrée porte ID stable, version, objectif, périmètre/exclusions, owner, AC, invariants, provenance, dépendances, décision datée, supersession et références preuves/issues. Lifecycle distinct de satisfaction : PROPOSED/APPROVED/ACTIVE/PAUSED/SUPERSEDED/ABANDONED et UNASSESSED/PARTIAL/SATISFIED/REGRESSED/BLOCKED. Ajouter les décisions avec provenance, préserver l'historique Git, ne pas inventer d'approbation. Une modification d'intention nécessite mandat explicite ; une intention ne constitue pas autorisation de merge, dépense ou déploiement. Aucun secret ni donnée client dans ce dépôt public.
+
+Avant revue : identifier les intentions et AC pertinents, épingler SHA du registre indépendant et SHA de livraison ; comparer contrat, diff, tests et preuves de comportement. Restituer matrice intention/AC/preuve/verdict (PASS/FAIL/NOT TESTED), anomalies et résidu. Pas de GREEN fonctionnel si oracle requis inaccessible, conflit matériel non résolu ou preuve obligatoire absente ; signaler BLOCKED/AMBER et poursuivre l'analyse technique utile. Ne pas rouvrir les acquis sans risque concret. SUCCESS technique ne vaut pas SATISFIED. Aucun nouveau contrôle de lancement ou déclenchement automatique de revue par ce document.
+
+### Sources historiques à réconcilier
+- main : blob f136828973fceee23e62b7406ad42ea6a9af675a ([historique main](https://github.com/tvnv/axon-orchestrator/blob/main/.axon/intent/project-intent.md)).
+- dev : blob dc787731aa5ed959a601cc33eeb71af56c3da399, reproduit intégralement ci-dessous.
+- Les deux versions divergent : inventaire exhaustif et arbitrage des contradictions restent ouverts dans #42 ; aucune décision ancienne n'est silencieusement promue.
+
+---
+
 # Axon — Registre historique des intentions projet
 
 > Export de contexte compressé — 2026-10-09. **Document de travail**, non preuve d'implémentation. À versionner dans `.axon/intent/project-intent.md`.
