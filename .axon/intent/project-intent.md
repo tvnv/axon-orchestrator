@@ -11,11 +11,15 @@ Ce registre est le point d'entrée fonctionnel transversal. La version effective
 | INT-AX-002 | 2 | Pilotage fonctionnel et revue indépendante sur preuves | historique ci-dessous ; [#34](https://github.com/tvnv/axon-orchestrator/issues/34) | ACTIVE | UNASSESSED |
 | INT-AX-003 | 1 | Registre durable indépendant des conversations, utilisé en revue | décision utilisateur du 01/12 ; [#42](https://github.com/tvnv/axon-orchestrator/issues/42) | APPROVED | UNASSESSED |
 
+| INT-AX-004 | 1 | Méthode générique d'intégration d'un environnement client legacy, qualifiée par Genbutsu | décision utilisateur 06/12/2026 ; [Axon #3](https://github.com/tvnv/Axon/issues/3) | APPROVED | UNASSESSED |
+
 ### Contrats de satisfaction initiaux
 - INT-AX-001 : conserver identité et preuves Git des acquis, reprise idempotente, dépendances respectées, terminalité globale démontrée ; qualification réelle DEV. Ne pas élargir le mandat PROD ni les budgets.
 - INT-S-001 : consulter la source déléguée et sa version exacte ; ne pas recopier ni remplacer ses décisions D1–D5. Une suspicion n'est pas une panne ; reprise vérifiée, fencing, intervention unique, pas de faux GREEN.
 - INT-AX-002 : revue indépendante du SHA distant et des AC applicables, respect des invariants, écarts actionnables, distinction preuves manquantes/défauts ; pas de mutation par un reviewer read-only. Ne crée ni nouveau déclencheur ni nouveau gate runtime.
 - INT-AX-003 : registre versionné, références stables, agents qui l'utilisent en cadrage et revue, traçabilité du SHA du registre et de la livraison ; MCP/Monitor/Studio restent à réaliser selon #42.
+
+- INT-AX-004 : owner fonctionnel HITL, pilotage GPT. Persister V0 avant exécution, intégrer un premier environnement legacy sans dégrader ses contrats ni substituer Axon à l'orchestration métier, mesurer les KPI et corriger la méthode sur observations prouvées. V1 distingue écarts méthode/Axon/client, limites et périmètre réellement qualifié. Réutiliser INT-AX-001/002/003 et skills existants ; politique de routage standard, <=3 revues, 0 HITL nominal de développement. Préserver frontières de confidentialité et autorisations client ; validation réelle différée si mandat distinct. Référence normative de méthode : [V0 au SHA 17205ab](https://github.com/tvnv/Axon/blob/17205abf2c5d01ab34b3c2c5446fa115469cc8ab/knowledge/AXON_LEGACY_INTEGRATION.md). Aucune supersession des intentions existantes, aucun mandat runtime ou PROD, aucune donnée client dans ce registre.
 
 ### Arbitrage transversal du 05/12/2026 — Stability First / Availability First / Monitor Before Assurance
 
