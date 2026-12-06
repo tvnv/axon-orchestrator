@@ -3,12 +3,12 @@
 ## Mode d'emploi — décision du 2026-12-01, Orchestrator #42
 Ce registre est le point d'entrée fonctionnel transversal. La version effective est le SHA Git du registre sur la branche d'intégration publiée (dev pour DEV, main pour release), ou le SHA explicitement fourni dans le mandat. Ne jamais utiliser un registre modifié par la PR examinée comme oracle de sa propre conformité sans décision autorisée indépendante. Le texte historique ci-dessous et les snapshots main/dev restent des sources de provenance, non des autorisations implicites. Les contradictions historiques, notamment sur le déclenchement des REVIEWER, doivent être réconciliées avec les décisions plus récentes et le mandat effectif ; aucune politique runtime n'est changée ici.
 
-### Index initial
-| ID | Version initiale | Intention | Provenance | Lifecycle | Satisfaction |
+### Index des intentions
+| ID | Version effective | Intention | Provenance | Lifecycle | Satisfaction |
 |---|---|---|---|---|---|
-| INT-AX-001 | 1 | Continuité autonome des missions et WAVE, sans rejeu des acquis | historique ci-dessous ; [#740](https://github.com/tvnv/axon-execution-mcp/issues/740), [#741](https://github.com/tvnv/axon-execution-mcp/issues/741) | ACTIVE | UNASSESSED |
+| INT-AX-001 | 2 | Continuité autonome des missions et WAVE, sans rejeu des acquis | historique ci-dessous ; [#740](https://github.com/tvnv/axon-execution-mcp/issues/740), [#741](https://github.com/tvnv/axon-execution-mcp/issues/741) | ACTIVE | UNASSESSED |
 | INT-S-001 | source | Stabilisation et reprise vérifiée dans le mandat | [registre S](https://github.com/tvnv/axon-stabilizer/blob/dev/docs/INTENT_REGISTRY.md), [#79](https://github.com/tvnv/axon-stabilizer/issues/79) | APPROVED | UNASSESSED |
-| INT-AX-002 | 1 | Pilotage fonctionnel et revue indépendante sur preuves | historique ci-dessous ; [#34](https://github.com/tvnv/axon-orchestrator/issues/34) | ACTIVE | UNASSESSED |
+| INT-AX-002 | 2 | Pilotage fonctionnel et revue indépendante sur preuves | historique ci-dessous ; [#34](https://github.com/tvnv/axon-orchestrator/issues/34) | ACTIVE | UNASSESSED |
 | INT-AX-003 | 1 | Registre durable indépendant des conversations, utilisé en revue | décision utilisateur du 01/12 ; [#42](https://github.com/tvnv/axon-orchestrator/issues/42) | APPROVED | UNASSESSED |
 
 ### Contrats de satisfaction initiaux
@@ -16,6 +16,27 @@ Ce registre est le point d'entrée fonctionnel transversal. La version effective
 - INT-S-001 : consulter la source déléguée et sa version exacte ; ne pas recopier ni remplacer ses décisions D1–D5. Une suspicion n'est pas une panne ; reprise vérifiée, fencing, intervention unique, pas de faux GREEN.
 - INT-AX-002 : revue indépendante du SHA distant et des AC applicables, respect des invariants, écarts actionnables, distinction preuves manquantes/défauts ; pas de mutation par un reviewer read-only. Ne crée ni nouveau déclencheur ni nouveau gate runtime.
 - INT-AX-003 : registre versionné, références stables, agents qui l'utilisent en cadrage et revue, traçabilité du SHA du registre et de la livraison ; MCP/Monitor/Studio restent à réaliser selon #42.
+
+### Arbitrage transversal du 05/12/2026 — Stability First / Availability First / Monitor Before Assurance
+
+Décision explicite HITL (conversation « Analyse fonctionnelle PR 48 », puis mandat GO GITHUB du 06/12/2026). Owner fonctionnel : HITL, pilotage GPT. Périmètre : Axon Execution et OpenCode MCP Gateway, DEV mono-développeur/mono-utilisateur sur NUC ; aucun élargissement à PROD, multi-tenant ou haute disponibilité distribuée.
+
+Cet arbitrage précise INT-AX-001 et INT-AX-002, sans créer une intention concurrente ; INT-AX-003 reste la référence de gouvernance. INT-AX-001 et INT-AX-002 passent en v2 ; lifecycle ACTIVE, satisfaction UNASSESSED. Les contrats v1 et INT-S-001 restent applicables dans leur mandat ; les anciennes priorités incompatibles pour DEV NUC sont supplantées par cet arbitrage, sans réécriture de l'historique.
+
+| Priorité | Exigences |
+|---|---|
+| P0 | Disponibilité effective du NUC, exécution/enchaînement des missions, préservation des travaux, récupération bornée sans rejeu des acquis |
+| P1 | Restitution fiable, observabilité, diagnostic et pilotage |
+| P2 | Risque de dépense API incontrôlée, écritures concurrentes sur un workspace, confinement avancé, tant que les critères fonctionnels et le pilotage HITL ne sont pas maîtrisés |
+| Hors périmètre | Garanties propres aux architectures distribuées, multi-tenant ou haute disponibilité |
+
+**Contrat d'admission d'une protection bloquante.** Exiger un risque fonctionnel concret, un critère mesurable et explicite, une justification proportionnée au DEV NUC, une visibilité dans Monitor (cause, état, périmètre), une action de résolution automatique ou HITL accessible, et une sortie bornée du blocage. À défaut : P2, observation/alerte et diagnostic, sans nouveau blocage automatique. Une suspicion seule ne justifie pas un blocage global ; une absence de preuve requise n'est cependant pas une preuve de conformité. Évaluer les protections elles-mêmes comme sources de faux positifs, coût, complexité et indisponibilité. Préférer les primitives existantes et le plus petit changement utile.
+
+**Invariants et limites.** Genbutsu First ; 0 HITL nominal, reprise en main exceptionnelle pour arbitrage explicite ou risque matériel. Ne pas supprimer de travaux, autoriser une dépense, outrepasser un paid gate/budget/mandat, relâcher un WRITE encore actif ou désactiver une protection existante par interprétation de ce texte. Toute modification opérationnelle exige un mandat distinct et des critères appropriés. DEV ≠ PROD. Aucun nouveau gate, trigger, watchdog ou droit runtime créé par cette décision.
+
+**Revue ACTOR/REVIEWER/FIX.** Partir du contrat fonctionnel et du SHA indépendant ; distinguer défaut concret, hypothèse et preuve manquante. Ne pas imposer de garanties supplémentaires ni de NO-GO pour une hypothèse non qualifiée ; reporter les écarts non bloquants en P2, réutiliser les acquis et limiter les corrections au delta utile. Ne jamais déclarer GREEN si une preuve obligatoire manque. Validation par usage pour le comportement runtime ; convergence bornée conformément au mandat.
+
+**AC de cible (non attestés par cette documentation).** (1) récupération bornée et disponibilité observable, (2) travaux conservés et aucun rejeu involontaire, (3) protections bloquantes avec contrat explicite et pilotage HITL exceptionnel, (4) revue proportionnée aux AC et preuves, (5) pour [Gateway PR #48](https://github.com/tvnv/opencode-mcp-gateway/pull/48), libération effective des réservations historiques a519e2e et 010f092 après résolution du risque WRITE, deux missions successives réussies, absence de réapparition après redémarrage. Ces preuves relèvent d'un mandat opérationnel séparé ; aucune qualification runtime présumée.
 
 ### Maintenance et revue
 Chaque nouvelle entrée porte ID stable, version, objectif, périmètre/exclusions, owner, AC, invariants, provenance, dépendances, décision datée, supersession et références preuves/issues. Lifecycle distinct de satisfaction : PROPOSED/APPROVED/ACTIVE/PAUSED/SUPERSEDED/ABANDONED et UNASSESSED/PARTIAL/SATISFIED/REGRESSED/BLOCKED. Ajouter les décisions avec provenance, préserver l'historique Git, ne pas inventer d'approbation. Une modification d'intention nécessite mandat explicite ; une intention ne constitue pas autorisation de merge, dépense ou déploiement. Aucun secret ni donnée client dans ce dépôt public.
