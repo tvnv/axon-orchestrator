@@ -392,22 +392,9 @@ class CheckpointStore:
             # the current head any more.
             claim = self._claim(tenant, environment, request.idempotency_key)
             if claim is not None:
-                if claim["request_digest"] != digest:
-                    raise IdempotencyConflict(
-                        "idempotency key was already used with a different request"
-                    )
-                row = self.record_by_uid(str(claim["record_uid"]))
-                if row is None:  # pragma: no cover - defensive
-                    raise CheckpointError(
-                        "the canonical store did not retain the published revision",
-                        code=ERR_INVALID_REQUEST,
-                    )
-                return PublishResult(
-                    revision=int(claim["revision"]),
-                    record_uid=str(claim["record_uid"]),
-                    checkpoint=self._view(row),
-                    replayed=True,
-                )
+                replay = self._replay(claim, digest)
+                if replay is not None:
+                    return replay
 
             try:
                 # One transaction covers the compare-and-swap *and* the
@@ -416,6 +403,20 @@ class CheckpointStore:
                 # BEGIN IMMEDIATE takes the write lock of the database file,
                 # so a concurrent publisher is serialised here, not after.
                 connection.execute("BEGIN IMMEDIATE")
+                # The claim is re-read INSIDE the transaction: a publisher in
+                # another process may have committed the very same request
+                # while this one was waiting for the write lock.  Re-reading
+                # here makes the idempotent replay hold across processes, and
+                # not only within one process.
+                claim = self._claim(tenant, environment, request.idempotency_key)
+                if claim is not None:
+                    connection.rollback()
+                    replay = self._replay(claim, digest)
+                    if replay is not None:
+                        return replay
+                    raise IdempotencyConflict(
+                        "idempotency key was already used with a different request"
+                    )
                 head = self._head_revision(tenant, environment, request.mission_id,
                                            request.step_id)
                 if head != request.expected_revision:
@@ -454,6 +455,32 @@ class CheckpointStore:
             record_uid=record_uid,
             checkpoint=self._view(row),
             replayed=(outcome == "duplicate"),
+        )
+
+    def _replay(self, claim: Mapping[str, Any],
+                digest: str) -> PublishResult | None:
+        """The result of an idempotent replay, or ``None`` when there is none.
+
+        A claim whose request digest differs is a *conflict*, not a replay:
+        the caller reused the key for another request.
+        """
+        if claim["request_digest"] != digest:
+            raise IdempotencyConflict(
+                "idempotency key was already used with a different request"
+            )
+        if claim["state"] != "published" or not claim["record_uid"]:
+            return None
+        row = self.record_by_uid(str(claim["record_uid"]))
+        if row is None:  # pragma: no cover - defensive
+            raise CheckpointError(
+                "the canonical store did not retain the published revision",
+                code=ERR_INVALID_REQUEST,
+            )
+        return PublishResult(
+            revision=int(claim["revision"]),
+            record_uid=str(claim["record_uid"]),
+            checkpoint=self._view(row),
+            replayed=True,
         )
 
     def _head_revision(self, tenant: str, environment: str, mission_id: str,
