@@ -195,7 +195,7 @@ python -m evidence_store current --tenant tvnv/axon-execution-mcp --environment 
 ./scripts/fetch-canonical.sh
 export AXON_CANONICAL_ROOT="$PWD/vendor/axon-execution-mcp"
 
-python3 -m pytest tests/ -q          # 60 tests ciblés, hermétiques
+python3 -m pytest tests/ -q          # 61 tests ciblés, hermétiques
 ./scripts/qualify-genbutsu.sh        # qualification isolée du cas #770 / #819
 ```
 
