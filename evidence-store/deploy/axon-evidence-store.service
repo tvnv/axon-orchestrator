@@ -1,0 +1,53 @@
+# axon-evidence-store.service — service dédié Evidence Store API v1 (issue #45)
+#
+# Processus INDÉPENDANT d'Axon et du Gateway : son propre unité systemd, sa
+# propre adresse stable, son propre cycle de vie.  Il reste donc disponible
+# pendant un redémarrage ou une mise à jour d'Axon ou du Gateway ; à
+# l'inverse, une panne du NUC rend l'API indisponible (arbitrage d'hébergement
+# retenu dans tvnv/axon-execution-mcp#770).
+#
+# Installe (voir deploy/install-evidence-store-nuc.sh) :
+#   sudo ./deploy/install-evidence-store-nuc.sh
+#
+# Prérequis :
+#   * NUC/WSL2 avec systemd (voir /etc/wsl.conf [boot] systemd=true) ;
+#   * Python 3.11+ ;
+#   * le canonique épinglé (tvnv/axon-execution-mcp@65424da5) matérialisé par
+#     evidence-store/scripts/fetch-canonical.sh.
+
+[Unit]
+Description=Axon Evidence Store API v1 (service dédié, #45)
+After=network-online.target
+Wants=network-online.target
+# Aucun Requires/After sur Axon ou le Gateway : l'API doit survivre à leur
+# redémarrage comme à leur mise à jour.
+Documentation=https://github.com/tvnv/axon-orchestrator/issues/45
+
+[Service]
+Type=simple
+User=axon-evidence-store
+Group=axon-evidence-store
+WorkingDirectory=/opt/axon-evidence-store/evidence-store
+EnvironmentFile=/etc/axon-evidence-store/evidence-store.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/axon-evidence-store/evidence-store/.venv/bin/python -m evidence_store --host 127.0.0.1 --port 8100 --store /var/lib/axon-evidence-store/evidence.sqlite --canonical-root /opt/axon-evidence-store/canonical/axon-execution-mcp
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=axon-evidence-store
+
+# Durcissement minimal : le service n'a besoin que de son répertoire de
+# données et de la lecture de son code épinglé.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/axon-evidence-store /opt/axon-evidence-store
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

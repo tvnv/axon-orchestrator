@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "axon-evidence-store"
+version = "1.0.0"
+description = "Evidence Store API v1 — stable checkpoint transport (axon-orchestrator#45)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [
+    {name = "Axon Team", email = "team@axon.ai"}
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+# The API itself has no third-party dependency: it reuses the canonical
+# evidence layer of tvnv/axon-execution-mcp#770, which is standard library
+# only, and is materialised by scripts/fetch-canonical.sh.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "ruff>=0.1.0",
+]
+
+[project.scripts]
+evidence-store = "evidence_store.cli:main"
+evidence-store-api = "evidence_store.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evidence_store"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-v",
+    "--tb=short",
+]
+
+[tool.ruff]
+line-length = 90
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+]
