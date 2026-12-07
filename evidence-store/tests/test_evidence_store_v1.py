@@ -242,6 +242,44 @@ def test_the_same_key_with_a_different_request_is_refused(store):
     assert len(store.revisions(TENANT, ENVIRONMENT, MISSION, STEP)) == 1
 
 
+def test_an_identical_fact_does_not_advance_the_head(store):
+    """The canonical content dedup applies, and it is visible.
+
+    The canonical fingerprint covers the content and the observation time,
+    not the provenance.  Two publications carrying the *same* content at the
+    *same* observation time are therefore the same fact: the canonical store
+    keeps one revision and the head does not move.  The answer is the
+    existing revision, and the current revision stays where it was.
+    """
+    observed_at = "2026-12-07T22:00:00Z"
+    first = store.publish(publish_request(idempotency_key="k1",
+                                          observed_at=observed_at))
+    assert first.revision == 1
+
+    second = store.publish(publish_request(idempotency_key="k2",
+                                           expected_revision=1,
+                                           observed_at=observed_at))
+    assert second.revision == 1
+    assert second.record_uid == first.record_uid
+    assert second.replayed is True
+    # The head did not move: the fact was already recorded.
+    assert store._head_revision(TENANT, ENVIRONMENT, MISSION, STEP) == 1
+    assert len(store.revisions(TENANT, ENVIRONMENT, MISSION, STEP)) == 1
+
+
+def test_a_new_observation_time_creates_a_new_revision(store):
+    """A different observation time is a different fact: a new revision."""
+    first = store.publish(publish_request(idempotency_key="k1",
+                                          observed_at="2026-12-07T22:00:00Z"))
+    second = store.publish(publish_request(idempotency_key="k2",
+                                           expected_revision=1,
+                                           observed_at="2026-12-07T22:05:00Z"))
+    assert first.revision == 1
+    assert second.revision == 2
+    assert second.record_uid != first.record_uid
+    assert store._head_revision(TENANT, ENVIRONMENT, MISSION, STEP) == 2
+
+
 # ---------------------------------------------------------------------------
 # Durable identifiers
 # ---------------------------------------------------------------------------
