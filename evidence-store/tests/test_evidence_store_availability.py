@@ -74,7 +74,7 @@ srv = serve(store, host='127.0.0.1', port=0)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 host, port = srv.server_address[:2]
 client = EvidenceStoreClient('http://%s:%d' % (host, port))
-if {True!r}:
+if {{publish}}:
     client.publish({TENANT!r}, {ENVIRONMENT!r}, {MISSION!r}, {STEP!r},
                    expected_revision=0, idempotency_key='restart-1',
                    state='REVIEWER_READY', role='REVIEWER', sha={REVIEW_SHA!r},
@@ -88,9 +88,10 @@ srv.shutdown(); srv.server_close(); store.close()
 """
 
     def run(publish: bool) -> dict:
+        # The publish flag is substituted into the script itself, so the
+        # "no publish" variant really only reads what the first run left.
         result = subprocess.run(
-            [sys.executable, "-c", script.replace("publish=True",
-                                                   f"publish={publish!r}")],
+            [sys.executable, "-c", script.replace("{publish}", repr(publish))],
             capture_output=True, text=True, check=True,
             env={"PATH": "/usr/bin:/bin", "AXON_CANONICAL_ROOT": canonical_root},
         )

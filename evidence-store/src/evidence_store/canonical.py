@@ -117,6 +117,37 @@ def _verify(root: Path) -> bool:
     return True
 
 
+def _module_origin(module: ModuleType) -> Path | None:
+    origin = getattr(module, "__file__", None)
+    return Path(origin).resolve() if origin else None
+
+
+def _assert_module_origin(module: ModuleType, relative: str, root: Path) -> None:
+    """Refuse a canonical module that does not come from the pinned root.
+
+    The import happens through ``sys.path``, but Python resolves a submodule
+    through the *parent package* it has already imported.  A ``services``
+    package imported from somewhere else therefore wins over the pinned
+    root — the pin would then be advertised but not honoured.  The origin of
+    every module actually used is therefore checked.
+    """
+    origin = _module_origin(module)
+    if origin is None:
+        raise CanonicalUnavailable(
+            "the canonical module " + relative + " has no file origin; refusing "
+            "to use a canonical layer whose provenance cannot be established."
+        )
+    try:
+        origin.relative_to(root)
+    except ValueError:
+        raise CanonicalUnavailable(
+            "the canonical module " + relative + " was imported from " + str(origin)
+            + " instead of the pinned root " + str(root)
+            + "; refusing to use a canonical evidence layer that is not the "
+            "pinned one."
+        ) from None
+
+
 def resolve_canonical_root(explicit: str | None = None) -> CanonicalPin:
     """Return the verified canonical checkout, or raise :class:`CanonicalUnavailable`.
 
@@ -158,28 +189,50 @@ def load_canonical(explicit: str | None = None) -> CanonicalPin:
     """Import the canonical ``services.monitor`` package from the pinned pin.
 
     The import is performed by path insertion, so the service never depends
-    on the canonical repository being installed in site-packages.
+    on the canonical repository being installed in site-packages.  After the
+    import, the origin of every module actually used is checked: a canonical
+    layer imported from anywhere else is refused rather than advertised as
+    the pinned one.
     """
     pin = resolve_canonical_root(explicit)
     root = str(pin.root)
     if root not in sys.path:
         sys.path.insert(0, root)
-    for name in ("services.monitor.store", "services.monitor.contract"):
-        module = sys.modules.get(name)
-        if module is not None:
-            origin = Path(getattr(module, "__file__", "") or "")
+    store_module = importlib.import_module("services.monitor.store")
+    contract_module = importlib.import_module("services.monitor.contract")
+    # The parent packages decide where the submodules come from: check them
+    # too, otherwise a `services` package imported elsewhere wins silently.
+    for name in ("services", "services.monitor"):
+        package = sys.modules.get(name)
+        if package is None:  # pragma: no cover - defensive
+            raise CanonicalUnavailable(
+                "the canonical package " + name + " is not imported; refusing "
+                "to use a canonical layer whose provenance is unknown."
+            )
+        paths = list(getattr(package, "__path__", []) or [])
+        for path in paths:
+            resolved = Path(path).resolve()
             try:
-                origin.relative_to(pin.root)
+                resolved.relative_to(pin.root)
             except ValueError:
-                # A different ``services.monitor`` was imported earlier:
-                # refuse to mix two canonical layers.
                 raise CanonicalUnavailable(
-                    "A conflicting 'services.monitor' module is already "
-                    "imported from " + str(origin) + "; refusing to reuse a "
-                    "different canonical evidence layer."
+                    "the canonical package " + name + " resolves to "
+                    + str(resolved) + " instead of the pinned root "
+                    + str(pin.root) + "; refusing to use a canonical "
+                    "evidence layer that is not the pinned one."
                 ) from None
-    importlib.import_module("services.monitor.store")
-    importlib.import_module("services.monitor.contract")
+    _assert_module_origin(store_module, "services.monitor.store", pin.root)
+    _assert_module_origin(contract_module, "services.monitor.contract", pin.root)
+    # The bytes actually loaded must match the pin: a file could have been
+    # modified between the digest check and the import.
+    for relative, expected in CANONICAL_DIGESTS.items():
+        actual = _sha256(pin.root / relative)
+        if actual != expected:
+            raise CanonicalUnavailable(
+                "the canonical file " + relative + " changed after the pin was "
+                "verified; refusing to use a canonical evidence layer that is "
+                "not the pinned one."
+            )
     return pin
 
 

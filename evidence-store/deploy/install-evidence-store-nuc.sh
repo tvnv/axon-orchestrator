@@ -41,8 +41,11 @@ mkdir -p "$(dirname "${CANONICAL_DIR}")"
 # The API itself.
 echo "[install] deploying the API into ${INSTALL_DIR}"
 mkdir -p "${INSTALL_DIR}"
+# The venv of the RUNNING service must never be deleted by an update: the
+# service would lose its interpreter.  The environment is rebuilt in place
+# instead, and the unit is restarted only once the new code is in place.
 rsync -a --delete --exclude '.git' --exclude 'vendor' --exclude 'data' \
-  --exclude '__pycache__' --exclude '.pytest_cache' \
+  --exclude '__pycache__' --exclude '.pytest_cache' --exclude '.venv' \
   "${REPO_DIR}/" "${INSTALL_DIR}/"
 cd "${INSTALL_DIR}"
 if [[ ! -x ".venv/bin/python" ]]; then

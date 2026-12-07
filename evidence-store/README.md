@@ -122,26 +122,40 @@ Garanties :
   bouger entre la comparaison et l'écriture ;
 * **idempotence** — la même requête avec la même clé d'idempotence rend le
   même résultat et ne crée pas de seconde révision ; la même clé avec une
-  requête différente est refusée (`idempotency_conflict`) ;
+  requête différente est refusée (`idempotency_conflict`). La correspondance
+  est relue **dans** la transaction : le rejeu idempotent tient donc entre
+  deux processus distincts (service NUC et CLI), pas seulement au sein
+  d'un processus ;
 * **écriture obsolète refusée** — un `expected_revision` qui n'est pas la
   révision courante est refusé (`revision_conflict`) et **n'écrit rien** : une
   écriture tardive ne peut jamais écraser la révision courante.
+
+`tenant` et `environment` sont des identifiants structurants : ils sont
+parties de la clé d'enregistrement, de la clé de claim et de toute
+recherche. La règle R3 du canonique s'y applique donc **aussi** — un
+périmètre de forme secrète est refusé **avant** toute persistance.
 
 ## 6. Erreurs — sémantique stabilisée
 
 | code | statut | sens |
 |---|---|---|
-| `invalid_request` | 400 | le corps ne satisfait pas le contrat v1 |
+| `invalid_request` | 400 | le corps ne satisfait pas le contrat v1 (y compris un périmètre invalide ou un identifiant de forme secrète) |
 | `unauthorized` | 401 | identifiants absents ou invalides |
 | `forbidden` | 403 | périmètre non autorisé |
 | `not_found` | 404 | checkpoint, révision ou preuve absent(e) |
 | `revision_conflict` | 409 | la révision attendue n'est pas la courante |
 | `idempotency_conflict` | 409 | clé d'idempotence réutilisée avec une autre requête |
-| `unavailable` | 503 | le store est indisponible |
+| `unavailable` | 503 | le store est verrouillé ou indisponible |
 | `internal` | 500 | échec inattendu |
 
 Le corps d'erreur est toujours `{"api_version": ..., "error": {"code",
 "message", "details"}}`. Aucun message ne porte de secret.
+
+Le statut HTTP n'est **jamais écrit en dur** dans la surface : il est lu
+dans la table `ERROR_STATUS` du contrat, si bien que la surface HTTP ne
+peut pas diverger du contrat. Toute exception est mappée sur un code
+stable : une erreur du contrat canonique est une faute du client (`400`),
+un store verrouillé est une indisponibilité (`503`).
 
 ## 7. Compatibilité v1
 
@@ -176,19 +190,50 @@ python -m evidence_store current --tenant tvnv/axon-execution-mcp --environment 
 ## 9. Tests et qualification
 
 ```bash
+# Le canonique doit être matérialisé et épinglé AVANT la suite :
+# sans cela la suite ÉCHOUE (elle ne saute jamais les tests).
+./scripts/fetch-canonical.sh
 export AXON_CANONICAL_ROOT="$PWD/vendor/axon-execution-mcp"
-python3 -m pytest tests/ -q          # 31 tests ciblés, hermétiques
+
+python3 -m pytest tests/ -q          # 60 tests ciblés, hermétiques
 ./scripts/qualify-genbutsu.sh        # qualification isolée du cas #770 / #819
 ```
+
+| fichier de test | ce qu'il verrouille |
+|---|---|
+| `test_evidence_store_v1.py` | contrat v1, relecture en un appel, immuabilité, CAS, idempotence, identifiants durables, compatibilité v1 |
+| `test_evidence_store_cross_process.py` | CAS et idempotence vérifiés par de **vrais processus** sur une base partagée (un test par thread ne le verrait pas : le verrou du store sérialise les threads d'un même processus) |
+| `test_evidence_store_availability.py` | indépendance d'Axon et du Gateway, absence de dépendance tierce, survie au redémarrage de l'API |
+| `test_evidence_store_review_regressions.py` | garde-fous des défauts corrigés à la revue : R3 sur `tenant`, sémantique d'erreur, verrouillage du pin, échec (et non saut) de la suite, ledger canonique, robustesse de l'installateur et du démarrage |
 
 La qualification est **isolée** : base propre sous un répertoire temporaire,
 port éphémère propre, aucun des services actifs n'est arrêté ni modifié.
 
 ## 10. Limites assumées
 
-* L'API v1 n'expose pas d'authentification au niveau du transport : elle
+* **Écriture par le primitif d'append canonique.** L'API n'utilise pas
+  `EvidenceStore.ingest()` — l'ingestion par lot ne peut pas exprimer la
+  comparaison de la révision attendue exigée par #45 — mais le primitif
+  d'append canonique `_insert_record`, **dans la transaction de l'API**. La
+  publication est donc rejouée dans le **ledger d'ingestion canonique**
+  (`ingest_run`), dans la *même* transaction : un consommateur du store
+  canonique voit les publications de l'API dans sa propre piste d'audit, et
+  jamais une ligne sans son entrée de ledger. Ce qui n'est pas repris : le
+  curseur d'ingestion canonique (`ingest_cursor`), qui sert aux balayages
+  incrémentaux des connecteurs — l'API n'est pas un connecteur.
+* **L'API v1 n'expose pas d'authentification au niveau du transport** : elle
   n'écoute que sur le loopback et le périmètre est porté par
   `tenant`/`environment`. Une exposition hors NUC exigerait une décision
   d'hébergement distincte.
-* Le canonique est réutilisé par épinglage d'empreinte : une évolution du
+* **Le canonique est réutilisé par épinglage d'empreinte** : une évolution du
   store canonique impose de ré-épingler, pas de modifier l'API en place.
+  L'épinglage est vérifié à l'exécution : un canonique importé d'une autre
+  origine, ou modifié après la vérification, est **refusé** — l'API ne
+  peut pas annoncer un épinglage qu'elle n'honore pas.
+* **Le critère Genbutsu « pendant l'arrêt d'Axon puis du Gateway » n'est pas
+  exécuté littéralement** : le mandat interdit d'interrompre les services
+  actifs. L'indépendance est établie *structurellement* (aucune importation
+  Axon ou Gateway, aucune dépendance tierce, aucune référence à un endpoint
+  Axon ou Gateway, unité systemd sans dépendance) et non par arrêt. Le
+  critère reste formellement ouvert pour une qualification qui autorise
+  l'arrêt.

@@ -37,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -65,13 +66,11 @@ CREATE TABLE IF NOT EXISTS evidence_checkpoint_claim (
   revision INTEGER NOT NULL,
   request_digest TEXT NOT NULL,
   record_uid TEXT,
-  state TEXT NOT NULL,
+  owns_revision INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (tenant, environment, idempotency_key)
 );
-CREATE INDEX IF NOT EXISTS evidence_checkpoint_claim_revision
-  ON evidence_checkpoint_claim(tenant, environment, checkpoint_key, revision);
 """
 
 
@@ -105,7 +104,7 @@ def _canonical_json(value: Any) -> str:
                       default=str)
 
 
-def _sha256(value: Any) -> str:
+def _sha256_hex(value: Any) -> str:
     return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
@@ -116,7 +115,7 @@ def checkpoint_key(mission_id: str, step_id: str) -> str:
 
 def request_digest(request: PublishRequest) -> str:
     """Digest of the *semantic* content of a publication request."""
-    return _sha256({
+    return _sha256_hex({
         "tenant": request.tenant,
         "environment": request.environment,
         "mission_id": request.mission_id,
@@ -157,13 +156,34 @@ class CheckpointStore:
     ``record_uid`` is the durable identifier of a proof.
     """
 
-    def __init__(self, path: str, *, canonical_root: str | None = None):
+    def __init__(self, path: str, *, canonical_root: str | None = None,
+                 open_retries: int = 5, open_retry_delay: float = 0.4):
         self._pin = load_canonical(canonical_root)
         store_module, contract_module = assert_canonical_capabilities(self._pin)
         self._store_module = store_module
         self._contract = contract_module
-        self._store = store_module.EvidenceStore(path)
+        # Opening the canonical store sets the journal mode, which needs a
+        # write lock on the file: two processes opening the same database at
+        # the same time can collide.  The retry keeps the service startable
+        # when another process holds the lock for a moment.
+        self._store = self._open_store(store_module, path, open_retries,
+                                       open_retry_delay)
         self._ensure_claim_table()
+
+    @staticmethod
+    def _open_store(store_module: Any, path: str, retries: int,
+                    delay: float) -> Any:
+        """Open the canonical store, retrying while the file is locked."""
+        last_error: sqlite3.OperationalError | None = None
+        for _ in range(max(1, retries)):
+            try:
+                return store_module.EvidenceStore(path)
+            except sqlite3.OperationalError as exc:
+                last_error = exc
+                if "locked" not in str(exc) and "busy" not in str(exc):
+                    raise
+                time.sleep(delay)
+        raise last_error  # pragma: no cover - defensive
 
     # -- lifecycle ----------------------------------------------------------
     def close(self) -> None:
@@ -185,13 +205,37 @@ class CheckpointStore:
         connection = self._store._conn  # noqa: SLF001 - canonical store family
         with self._store._lock:  # noqa: SLF001 - canonical store family
             connection.executescript(_CLAIM_SCHEMA)
+            # One claim *owns* a given revision of a checkpoint.  The
+            # constraint is partial: a claim that merely maps an idempotency
+            # key onto an already-owned revision (the canonical content dedup
+            # case) does not own it, and must not be refused.
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS evidence_checkpoint_claim_owner "
+                "ON evidence_checkpoint_claim"
+                "(tenant, environment, checkpoint_key, revision) "
+                "WHERE owns_revision = 1"
+            )
             connection.commit()
 
     # -- canonical helpers --------------------------------------------------
     def _scope(self, tenant: str, environment: str) -> tuple[str, str]:
+        """Canonicalise the scope of a read or a write.
+
+        ``tenant`` and ``environment`` are structural identifiers: they are
+        part of the record key, of the claim key and of every lookup.  The
+        canonical R3 rule therefore applies to them — the very same helper
+        the canonical record path uses — so a secret-shaped value is refused
+        *before* persistence instead of being stored.
+        """
         contract = self._contract
-        return (contract.canonical_tenant(tenant),
-                contract.canonical_environment(environment))
+        try:
+            tenant = contract.canonical_tenant(tenant)
+            environment = contract.canonical_environment(environment)
+            self._ensure_safe_identifier("tenant", tenant)
+            self._ensure_safe_identifier("environment", environment)
+        except contract.EvidenceContractError as exc:
+            raise CheckpointError(str(exc), code=ERR_INVALID_REQUEST) from None
+        return tenant, environment
 
     def _now(self) -> str:
         return self._contract.utc_now()
@@ -433,9 +477,20 @@ class CheckpointStore:
                                                 head + 1)
                 stored_revision, outcome = self._store._insert_record(record)
                 record_uid = record.record_uid(stored_revision)
+                # A publication that the canonical store recognised as a
+                # duplicate did NOT create a revision: it maps its key onto
+                # the revision that already exists, and owns nothing.
+                owns_revision = 1 if outcome == "inserted" else 0
                 self._write_claim(tenant, environment, request.idempotency_key, key,
                                   stored_revision, digest, record_uid,
-                                  created_at=observed_at)
+                                  created_at=observed_at,
+                                  owns_revision=owns_revision)
+                # The publication is mirrored into the canonical ingest
+                # ledger, in the same transaction: a consumer of the canonical
+                # store sees the API's publications in its own audit trail.
+                self._write_ingest_ledger(tenant, environment, stored_revision,
+                                          outcome, observed_at,
+                                          idempotency_key=request.idempotency_key)
                 connection.commit()
             except Exception:
                 try:
@@ -468,7 +523,7 @@ class CheckpointStore:
             raise IdempotencyConflict(
                 "idempotency key was already used with a different request"
             )
-        if claim["state"] != "published" or not claim["record_uid"]:
+        if not claim["record_uid"]:
             return None
         row = self.record_by_uid(str(claim["record_uid"]))
         if row is None:  # pragma: no cover - defensive
@@ -527,20 +582,62 @@ class CheckpointStore:
         ).fetchone()
         return dict(row) if row is not None else None
 
+    def _write_ingest_ledger(self, tenant: str, environment: str, revision: int,
+                             outcome: str, observed_at: str,
+                             *, idempotency_key: str) -> None:
+        """Mirror the publication into the canonical ingest ledger.
+
+        The canonical store keeps a durable ledger of its ingestions
+        (``ingest_run``).  The API writes its revisions through the canonical
+        append primitive rather than through the canonical batch ingestion,
+        because a batch ingestion cannot express the compare-and-swap the
+        checkpoint protocol requires.  The ledger is therefore written here,
+        inside the very same transaction as the revision, so that a consumer
+        of the canonical store sees the API's publications in its own audit
+        trail and never observes a row without its ledger entry.
+        """
+        connection = self._store._conn  # noqa: SLF001 - canonical store family
+        now = self._now()
+        connection.execute(
+            "INSERT INTO ingest_run(ingest_id, tenant, environment, sources_json, "
+            "mode, cursor_before_json, cursor_after_json, received_count, "
+            "inserted_count, duplicate_count, rejected_count, started_at, "
+            "completed_at, status, detail_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "ing_" + _sha256_hex([tenant, environment, idempotency_key,
+                                       revision, observed_at]),
+                tenant,
+                environment,
+                _canonical_json([SOURCE]),
+                "INCREMENTAL",
+                _canonical_json({}),
+                _canonical_json({}),
+                1,
+                1 if outcome == "inserted" else 0,
+                0 if outcome == "inserted" else 1,
+                0,
+                observed_at,
+                now,
+                "OK" if outcome == "inserted" else "PARTIAL",
+                _canonical_json({"source": SOURCE, "revision": revision,
+                                 "outcome": outcome}),
+            ),
+        )
+
     def _write_claim(self, tenant: str, environment: str, idempotency_key: str,
                      key: str, revision: int, digest: str, record_uid: str,
-                     *, created_at: str) -> None:
+                     *, created_at: str, owns_revision: int = 1) -> None:
         connection = self._store._conn  # noqa: SLF001 - canonical store family
         now = self._now()
         connection.execute(
             "INSERT INTO evidence_checkpoint_claim(tenant, environment, "
             "idempotency_key, checkpoint_key, revision, request_digest, record_uid, "
-            "state, created_at, updated_at) VALUES(?,?,?,?,?,?,?,'published',?,?) "
+            "owns_revision, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(tenant, environment, idempotency_key) DO UPDATE SET "
             "revision=excluded.revision, record_uid=excluded.record_uid, "
-            "state='published', updated_at=excluded.updated_at",
+            "owns_revision=excluded.owns_revision, updated_at=excluded.updated_at",
             (tenant, environment, idempotency_key, key, revision, digest, record_uid,
-             created_at, now),
+             owns_revision, created_at, now),
         )
 
 

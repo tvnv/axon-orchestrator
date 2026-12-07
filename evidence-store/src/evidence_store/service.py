@@ -26,6 +26,7 @@ Contract behaviour:
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -34,19 +35,16 @@ from urllib.parse import parse_qs, unquote, urlparse
 from .contract import (
     API_VERSION,
     ERR_INTERNAL,
+    ERR_INVALID_REQUEST,
     ERR_NOT_FOUND,
+    ERR_UNAVAILABLE,
+    ERROR_STATUS,
     ContractError,
     PublishRequest,
     contract_descriptor,
     negotiate_version,
 )
-from .store import (
-    CheckpointError,
-    CheckpointNotFound,
-    CheckpointStore,
-    IdempotencyConflict,
-    RevisionConflict,
-)
+from .store import CheckpointError, CheckpointStore
 
 #: Default loopback address of the DEV service.
 DEFAULT_HOST = "127.0.0.1"
@@ -102,6 +100,42 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             raise ContractError("tenant and environment are required")
         return tenant, environment
 
+    def _fail(self, code: str, message: str,
+              details: Mapping[str, Any] | None = None,
+              api_version: str = API_VERSION) -> None:
+        """Answer with the status the contract declares for that code.
+
+        The status is never hard-coded here: it comes from the contract
+        table, so the HTTP surface cannot drift from the contract.
+        """
+        self._send(ERROR_STATUS.get(code, 500),
+                   _error_body(code, message, details, api_version), api_version)
+
+    def _fail_from_exception(self, exc: Exception,
+                             api_version: str = API_VERSION) -> None:
+        """Map any exception to a stable code and its declared status."""
+        if isinstance(exc, ContractError):
+            self._fail(exc.code, str(exc), exc.details, api_version)
+            return
+        if isinstance(exc, CheckpointError):
+            self._fail(exc.code, str(exc), exc.details, api_version)
+            return
+        # The canonical contract error is a plain ValueError: an invalid
+        # scope or a secret-shaped identifier is a *client* fault, not a
+        # server fault.
+        canonical_error = getattr(self.store, "_contract", None)
+        contract_error = getattr(canonical_error, "EvidenceContractError", None)
+        if contract_error is not None and isinstance(exc, contract_error):
+            self._fail(ERR_INVALID_REQUEST, str(exc), None, api_version)
+            return
+        # A locked or unreachable store is an availability fault, and the
+        # contract declares `unavailable` for exactly that.
+        if isinstance(exc, sqlite3.OperationalError):
+            self._fail(ERR_UNAVAILABLE, "the Evidence Store is unavailable",
+                       None, api_version)
+            return
+        self._fail(ERR_INTERNAL, type(exc).__name__, None, api_version)
+
     # -- verbs --------------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802 - http.server API
         try:
@@ -151,14 +185,8 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 return
             self._send(404, _error_body(ERR_NOT_FOUND, "unknown endpoint",
                                         {"path": path}, api_version), api_version)
-        except ContractError as exc:
-            self._send(400, _error_body(exc.code, str(exc), exc.details), API_VERSION)
-        except CheckpointNotFound as exc:
-            self._send(404, _error_body(exc.code, str(exc), exc.details))
-        except CheckpointError as exc:
-            self._send(409, _error_body(exc.code, str(exc), exc.details))
-        except Exception as exc:  # noqa: BLE001 - never leak a stack trace
-            self._send(500, _error_body(ERR_INTERNAL, type(exc).__name__))
+        except Exception as exc:  # noqa: BLE001 - every fault has a stable code
+            self._fail_from_exception(exc)
 
     def do_POST(self) -> None:  # noqa: N802 - http.server API
         try:
@@ -193,18 +221,8 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 "replayed": result.replayed,
                 "checkpoint": result.checkpoint,
             }, api_version)
-        except ContractError as exc:
-            self._send(400, _error_body(exc.code, str(exc), exc.details), API_VERSION)
-        except CheckpointNotFound as exc:
-            self._send(404, _error_body(exc.code, str(exc), exc.details))
-        except IdempotencyConflict as exc:
-            self._send(409, _error_body(exc.code, str(exc), exc.details))
-        except RevisionConflict as exc:
-            self._send(409, _error_body(exc.code, str(exc), exc.details))
-        except CheckpointError as exc:
-            self._send(409, _error_body(exc.code, str(exc), exc.details))
-        except Exception as exc:  # noqa: BLE001 - never leak a stack trace
-            self._send(500, _error_body(ERR_INTERNAL, type(exc).__name__))
+        except Exception as exc:  # noqa: BLE001 - every fault has a stable code
+            self._fail_from_exception(exc)
 
 
 class EvidenceStoreServer(ThreadingHTTPServer):

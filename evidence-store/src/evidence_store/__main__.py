@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sqlite3
 import sys
 
 from .canonical import CanonicalUnavailable
@@ -16,13 +18,22 @@ def main(argv: list[str] | None = None) -> int:
         prog="evidence-store-api",
         description=f"Evidence Store API v{API_VERSION} — dedicated NUC service",
     )
-    parser.add_argument("--host", default=DEFAULT_HOST,
+    parser.add_argument("--host",
+                        default=os.environ.get("AXON_EVIDENCE_STORE_HOST",
+                                               DEFAULT_HOST),
                         help="bind address (loopback by default)")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT,
+    parser.add_argument("--port",
+                        type=int,
+                        default=int(os.environ.get("AXON_EVIDENCE_STORE_PORT",
+                                                   DEFAULT_PORT)),
                         help="bind port (the stable address of the service)")
-    parser.add_argument("--store", default="/var/lib/axon-evidence-store/evidence.sqlite",
+    parser.add_argument("--store",
+                        default=os.environ.get(
+                            "AXON_EVIDENCE_STORE_DB",
+                            "/var/lib/axon-evidence-store/evidence.sqlite"),
                         help="path of the canonical Evidence Store database")
-    parser.add_argument("--canonical-root", default=None,
+    parser.add_argument("--canonical-root",
+                        default=os.environ.get("AXON_CANONICAL_ROOT"),
                         help="root of the pinned canonical axon-execution-mcp checkout")
     args = parser.parse_args(argv)
 
@@ -31,6 +42,12 @@ def main(argv: list[str] | None = None) -> int:
     except CanonicalUnavailable as exc:
         print(f"evidence-store-api: {exc}", file=sys.stderr)
         return 3
+    except sqlite3.OperationalError as exc:
+        # A locked or unreachable database is a transient fault: report it
+        # cleanly and let the supervisor restart the service, instead of
+        # dying with a traceback.
+        print(f"evidence-store-api: the store is unavailable: {exc}", file=sys.stderr)
+        return 4
 
     try:
         serve_forever(store, host=args.host, port=args.port)

@@ -38,8 +38,15 @@ def _canonical_root() -> str:
     explicit = os.environ.get("AXON_CANONICAL_ROOT")
     try:
         pin = resolve_canonical_root(explicit)
-    except CanonicalUnavailable as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"canonical layer unavailable: {exc}")
+    except CanonicalUnavailable as exc:
+        # The suite MUST fail, not skip: a skipped suite exits 0 and would
+        # let a drifting canonical layer pass unnoticed.  Materialise the pin
+        # with scripts/fetch-canonical.sh and export AXON_CANONICAL_ROOT.
+        pytest.fail(
+            "the canonical evidence layer is not pinned: " + str(exc)
+            + " — run evidence-store/scripts/fetch-canonical.sh and export "
+              "AXON_CANONICAL_ROOT=<vendor/axon-execution-mcp>"
+        )
     return str(pin.root)
 
 

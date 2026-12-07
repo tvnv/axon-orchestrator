@@ -92,7 +92,7 @@ sys.path.insert(0, os.environ["PYTHONPATH"].split(os.pathsep)[0])
 from evidence_store.client import EvidenceStoreClient, EvidenceStoreError
 
 client = EvidenceStoreClient(url)
-report = {"url": url, "checks": {}}
+report = {"url": url, "checks": {}, "summary": {}}
 
 
 def check(name, condition, detail=None):
@@ -182,6 +182,14 @@ check("old_v1_client_fields_present",
 # the checkpoint is read from the local canonical store, in one call.
 check("nominal_resume_is_one_local_call",
       client.current(tenant, environment, mission, step).revision == 1, True)
+
+# The report states its own counts: no drift between the script and the
+# documentation is possible.
+report["summary"] = {
+    "checks": len(report["checks"]),
+    "passed": sum(1 for value in report["checks"].values() if value["ok"]),
+    "failed": sum(1 for value in report["checks"].values() if not value["ok"]),
+}
 
 print(json.dumps(report, indent=2, sort_keys=True))
 PY
