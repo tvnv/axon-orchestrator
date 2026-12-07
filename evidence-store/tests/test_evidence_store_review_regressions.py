@@ -319,6 +319,86 @@ def test_an_older_claim_table_is_migrated(canonical_root, tmp_path):
         store.close()
 
 
+def test_a_legacy_claim_table_with_a_deduplicated_revision_is_migrated(
+        canonical_root, tmp_path):
+    """A legacy table can hold TWO claims on the SAME revision.
+
+    The canonical deduplication maps a second idempotency key onto the
+    revision that already exists: the legacy writer recorded that claim with
+    a ``record_uid`` too.  Marking every such claim as the owner of its
+    revision would give one revision two owners, and the partial UNIQUE
+    index would then refuse the table — the service would not start on a
+    legacy database that ever recorded a duplicate.
+    """
+    database = tmp_path / "legacy-dedup.sqlite"
+    observed_at = "2026-12-07T22:00:00Z"
+
+    from evidence_store.store import CheckpointStore
+
+    # Real data first: k1 creates revision 1, k2 is the canonical duplicate
+    # of the very same fact and maps onto it.
+    builder = CheckpointStore(str(database), canonical_root=canonical_root)
+    try:
+        first = builder.publish(publish_request(idempotency_key="k1",
+                                                observed_at=observed_at))
+        second = builder.publish(publish_request(idempotency_key="k2",
+                                                 expected_revision=1,
+                                                 observed_at=observed_at))
+        assert first.revision == 1
+        assert second.revision == 1
+        assert second.record_uid == first.record_uid
+        # Downgrade the claim table to the legacy shape the migration must
+        # recognise: no owner column, a lifecycle `state` instead.
+        connection = builder._store._conn  # noqa: SLF001 - canonical store family
+        connection.execute("DROP INDEX evidence_checkpoint_claim_owner")
+        connection.execute(
+            "ALTER TABLE evidence_checkpoint_claim DROP COLUMN owns_revision")
+        connection.execute(
+            "ALTER TABLE evidence_checkpoint_claim ADD COLUMN state TEXT "
+            "NOT NULL DEFAULT 'published'")
+        connection.commit()
+    finally:
+        builder.close()
+
+    store = CheckpointStore(str(database), canonical_root=canonical_root)
+    try:
+        # The table migrated and the service opened: the index exists.
+        connection = store._store._conn  # noqa: SLF001 - canonical store family
+        owners = connection.execute(
+            "SELECT tenant, environment, checkpoint_key, revision, "
+            "SUM(owns_revision) AS owners "
+            "FROM evidence_checkpoint_claim "
+            "GROUP BY tenant, environment, checkpoint_key, revision",
+        ).fetchall()
+        assert owners, "the legacy claims were migrated"
+        assert all(int(row["owners"]) == 1 for row in owners), \
+            [tuple(row) for row in owners]
+
+        # Both keys still replay onto revision 1, and the store keeps its
+        # protocol: a new fact is a new revision with a single owner.
+        replay_k1 = store.publish(publish_request(idempotency_key="k1",
+                                                  observed_at=observed_at))
+        replay_k2 = store.publish(publish_request(idempotency_key="k2",
+                                                  expected_revision=1,
+                                                  observed_at=observed_at))
+        assert replay_k1.revision == 1
+        assert replay_k2.revision == 1
+        third = store.publish(publish_request(
+            idempotency_key="k3", expected_revision=1,
+            observed_at="2026-12-07T22:05:00Z"))
+        assert third.revision == 2
+        owners = connection.execute(
+            "SELECT tenant, environment, checkpoint_key, revision, "
+            "SUM(owns_revision) AS owners "
+            "FROM evidence_checkpoint_claim "
+            "GROUP BY tenant, environment, checkpoint_key, revision",
+        ).fetchall()
+        assert all(int(row["owners"]) == 1 for row in owners), \
+            [tuple(row) for row in owners]
+    finally:
+        store.close()
+
+
 # ---------------------------------------------------------------------------
 # D10 / D11 / D12 — operational robustness
 # ---------------------------------------------------------------------------

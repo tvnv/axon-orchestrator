@@ -218,14 +218,24 @@ class CheckpointStore:
             }
             if "owns_revision" not in columns:
                 # An older shape of the table: a claim that owned its
-                # revision is one that carries a durable identifier.
+                # revision is one that carries a durable identifier.  Several
+                # idempotency keys can map onto the SAME revision — the
+                # canonical deduplication case — but a revision has only ONE
+                # owner: the claim that created it, which is by construction
+                # the first one written for that revision.  Marking every
+                # claim as owner would make the partial UNIQUE index below
+                # refuse the table, and the service would not start on a
+                # legacy database that ever recorded a duplicate.
                 connection.execute(
                     "ALTER TABLE evidence_checkpoint_claim "
                     "ADD COLUMN owns_revision INTEGER NOT NULL DEFAULT 0"
                 )
                 connection.execute(
                     "UPDATE evidence_checkpoint_claim SET owns_revision = 1 "
-                    "WHERE record_uid IS NOT NULL"
+                    "WHERE record_uid IS NOT NULL AND rowid IN ("
+                    "  SELECT MIN(rowid) FROM evidence_checkpoint_claim "
+                    "  WHERE record_uid IS NOT NULL "
+                    "  GROUP BY tenant, environment, checkpoint_key, revision)"
                 )
             if "state" in columns:
                 # The former lifecycle marker is superseded by `owns_revision`.
