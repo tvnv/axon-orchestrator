@@ -201,10 +201,37 @@ class CheckpointStore:
         return self._pin.describe()
 
     def _ensure_claim_table(self) -> None:
-        """Create the API's own table inside the canonical database file."""
+        """Create the API's own table inside the canonical database file.
+
+        The table is created when it is missing and *migrated* when an older
+        shape is found: ``CREATE TABLE IF NOT EXISTS`` would silently keep a
+        stale table, and the partial unique index below would then fail on a
+        column that does not exist.
+        """
         connection = self._store._conn  # noqa: SLF001 - canonical store family
         with self._store._lock:  # noqa: SLF001 - canonical store family
             connection.executescript(_CLAIM_SCHEMA)
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(evidence_checkpoint_claim)").fetchall()
+            }
+            if "owns_revision" not in columns:
+                # An older shape of the table: a claim that owned its
+                # revision is one that carries a durable identifier.
+                connection.execute(
+                    "ALTER TABLE evidence_checkpoint_claim "
+                    "ADD COLUMN owns_revision INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execute(
+                    "UPDATE evidence_checkpoint_claim SET owns_revision = 1 "
+                    "WHERE record_uid IS NOT NULL"
+                )
+            if "state" in columns:
+                # The former lifecycle marker is superseded by `owns_revision`.
+                connection.execute(
+                    "ALTER TABLE evidence_checkpoint_claim DROP COLUMN state"
+                )
             # One claim *owns* a given revision of a checkpoint.  The
             # constraint is partial: a claim that merely maps an idempotency
             # key onto an already-owned revision (the canonical content dedup

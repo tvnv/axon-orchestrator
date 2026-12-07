@@ -278,6 +278,47 @@ def test_a_refused_publication_leaves_no_ledger_entry(store):
     assert count == 1
 
 
+def test_an_older_claim_table_is_migrated(canonical_root, tmp_path):
+    """The claim table changed shape: an existing table must still work.
+
+    ``CREATE TABLE IF NOT EXISTS`` keeps a stale table as it is, so the
+    migration has to be explicit.
+    """
+    database = tmp_path / "legacy.sqlite"
+    connection = sqlite3.connect(database)
+    connection.executescript(
+        "CREATE TABLE IF NOT EXISTS evidence_checkpoint_claim ("
+        "tenant TEXT NOT NULL, environment TEXT NOT NULL, "
+        "idempotency_key TEXT NOT NULL, checkpoint_key TEXT NOT NULL, "
+        "revision INTEGER NOT NULL, request_digest TEXT NOT NULL, "
+        "record_uid TEXT, state TEXT NOT NULL, created_at TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL, "
+        "PRIMARY KEY (tenant, environment, idempotency_key));"
+    )
+    connection.commit()
+    connection.close()
+
+    from evidence_store.store import CheckpointStore
+
+    store = CheckpointStore(str(database), canonical_root=canonical_root)
+    try:
+        first = store.publish(publish_request())
+        assert first.revision == 1
+        second = store.publish(publish_request(expected_revision=1,
+                                               idempotency_key="k2",
+                                               state="REVIEW_DONE"))
+        assert second.revision == 2
+        columns = {
+            row[1] for row in
+            store._store._conn.execute(  # noqa: SLF001 - canonical store family
+                "PRAGMA table_info(evidence_checkpoint_claim)").fetchall()
+        }
+        assert "owns_revision" in columns
+        assert "state" not in columns
+    finally:
+        store.close()
+
+
 # ---------------------------------------------------------------------------
 # D10 / D11 / D12 — operational robustness
 # ---------------------------------------------------------------------------
