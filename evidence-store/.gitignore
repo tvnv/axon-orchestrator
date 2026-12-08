@@ -1,0 +1,8 @@
+# The canonical evidence layer is materialised by scripts/fetch-canonical.sh
+# and is never committed: it is pinned by digest, not vendored.
+/vendor/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
