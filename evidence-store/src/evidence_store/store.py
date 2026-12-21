@@ -74,6 +74,50 @@ CREATE TABLE IF NOT EXISTS evidence_checkpoint_claim (
 );
 """
 
+_LAUNCH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS evidence_launch (
+  tenant TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  launch_id TEXT NOT NULL,
+  mission_id TEXT NOT NULL,
+  mission_type TEXT,
+  state TEXT NOT NULL,
+  initial_mandate TEXT,
+  acceptance_criteria_json TEXT NOT NULL,
+  sha TEXT,
+  historical_budget_seconds REAL,
+  budget_remaining_seconds REAL,
+  dispatch_state TEXT,
+  persistence_error TEXT,
+  ack_ref TEXT,
+  native_refs_json TEXT NOT NULL,
+  review_filiation_json TEXT NOT NULL,
+  permissions_json TEXT NOT NULL,
+  source TEXT,
+  correlation_id TEXT,
+  observed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_idempotency_key TEXT,
+  request_digest TEXT NOT NULL,
+  PRIMARY KEY (tenant, environment, launch_id)
+);
+CREATE TABLE IF NOT EXISTS evidence_launch_event (
+  tenant TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  launch_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  observed_at TEXT,
+  payload_json TEXT NOT NULL,
+  request_digest TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (tenant, environment, launch_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS evidence_launch_lookup
+  ON evidence_launch(tenant, environment, mission_id, state, updated_at);
+"""
+
 
 class CheckpointError(RuntimeError):
     """Base error of the checkpoint layer; carries a stable contract code."""
@@ -170,6 +214,7 @@ class CheckpointStore:
         self._store = self._open_store(store_module, path, open_retries,
                                        open_retry_delay)
         self._ensure_claim_table()
+        self._ensure_launch_tables()
 
     @staticmethod
     def _open_store(store_module: Any, path: str, retries: int,
@@ -688,6 +733,222 @@ class CheckpointStore:
              owns_revision, created_at, now),
         )
 
+
+
+    # -- launch registry (additive v1 extension, #45/#770/#792) ------------
+    def _ensure_launch_tables(self) -> None:
+        connection = self._store._conn  # noqa: SLF001
+        with self._store._lock:  # noqa: SLF001
+            connection.executescript(_LAUNCH_SCHEMA)
+            connection.commit()
+
+    @staticmethod
+    def _launch_digest(request: Any) -> str:
+        return _sha256_hex({
+            "tenant": request.tenant,
+            "environment": request.environment,
+            "launch_id": request.launch_id,
+            "state": request.state,
+            "mission_id": request.mission_id,
+            "mission_type": request.mission_type,
+            "initial_mandate": request.initial_mandate,
+            "acceptance_criteria": request.acceptance_criteria,
+            "sha": request.sha,
+            "historical_budget_seconds": request.historical_budget_seconds,
+            "budget_remaining_seconds": request.budget_remaining_seconds,
+            "dispatch_state": request.dispatch_state,
+            "persistence_error": request.persistence_error,
+            "ack_ref": request.ack_ref,
+            "native_refs": request.native_refs,
+            "review_filiation": request.review_filiation,
+            "permissions": request.permissions,
+            "source": request.source,
+            "correlation_id": request.correlation_id,
+            "observed_at": request.observed_at,
+        })
+
+    @staticmethod
+    def _launch_event_digest(request: Any) -> str:
+        return _sha256_hex({
+            "tenant": request.tenant,
+            "environment": request.environment,
+            "launch_id": request.launch_id,
+            "kind": request.kind,
+            "observed_at": request.observed_at,
+            "payload": request.payload,
+        })
+
+    def _launch_row_to_view(self, row: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "launch_id": row["launch_id"],
+            "tenant": row["tenant"],
+            "environment": row["environment"],
+            "mission_id": row["mission_id"],
+            "mission_type": row.get("mission_type"),
+            "state": row["state"],
+            "initial_mandate": row.get("initial_mandate"),
+            "acceptance_criteria": json.loads(row.get("acceptance_criteria_json") or "[]"),
+            "sha": row.get("sha"),
+            "historical_budget_seconds": row.get("historical_budget_seconds"),
+            "budget_remaining_seconds": row.get("budget_remaining_seconds"),
+            "dispatch_state": row.get("dispatch_state"),
+            "persistence_error": row.get("persistence_error"),
+            "ack_ref": row.get("ack_ref"),
+            "native_refs": json.loads(row.get("native_refs_json") or "[]"),
+            "review_filiation": json.loads(row.get("review_filiation_json") or "[]"),
+            "permissions": json.loads(row.get("permissions_json") or "{}"),
+            "source": row.get("source"),
+            "correlation_id": row.get("correlation_id"),
+            "observed_at": row.get("observed_at"),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def _get_launch_row(self, tenant: str, environment: str, launch_id: str) -> dict[str, Any] | None:
+        tenant, environment = self._scope(tenant, environment)
+        connection = self._store._conn  # noqa: SLF001
+        row = connection.execute(
+            "SELECT * FROM evidence_launch WHERE tenant=? AND environment=? AND launch_id=?",
+            (tenant, environment, launch_id),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def register_launch(self, request: Any) -> dict[str, Any]:
+        """Register a launch durably before dispatch (idempotent)."""
+        tenant, environment = self._scope(request.tenant, request.environment)
+        try:
+            self._ensure_safe_identifier("idempotency_key", request.idempotency_key)
+            self._ensure_safe_identifier("launch_id", request.launch_id)
+        except self._contract.EvidenceContractError as exc:
+            raise CheckpointError(str(exc), code=ERR_INVALID_REQUEST) from None
+        digest = self._launch_digest(request)
+        now = self._now()
+        observed_at = self._contract.normalize_timestamp(request.observed_at or now)
+        connection = self._store._conn  # noqa: SLF001
+        with self._store._lock:  # noqa: SLF001
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                existing = self._get_launch_row(tenant, environment, request.launch_id)
+                if existing is not None:
+                    if existing["request_digest"] == digest:
+                        connection.rollback()
+                        view = self._launch_row_to_view(existing); view["replayed"] = True; return view
+                    if existing.get("last_idempotency_key") == request.idempotency_key:
+                        connection.rollback()
+                        raise IdempotencyConflict("idempotency key was already used with a different launch request")
+                    connection.execute("""UPDATE evidence_launch SET mission_id=?, mission_type=?, state=?, initial_mandate=?, acceptance_criteria_json=?, sha=?, historical_budget_seconds=?, budget_remaining_seconds=?, dispatch_state=?, persistence_error=?, ack_ref=?, native_refs_json=?, review_filiation_json=?, permissions_json=?, source=?, correlation_id=?, observed_at=?, updated_at=?, last_idempotency_key=?, request_digest=? WHERE tenant=? AND environment=? AND launch_id=?""",
+                        (request.mission_id, request.mission_type, request.state, request.initial_mandate, _canonical_json(request.acceptance_criteria), request.sha, request.historical_budget_seconds, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, request.idempotency_key, digest, tenant, environment, request.launch_id))
+                    connection.commit()
+                    row = self._get_launch_row(tenant, environment, request.launch_id)
+                    view = self._launch_row_to_view(row); view["replayed"] = False; view["updated"] = True; return view
+                connection.execute("""INSERT INTO evidence_launch(tenant, environment, launch_id, mission_id, mission_type, state, initial_mandate, acceptance_criteria_json, sha, historical_budget_seconds, budget_remaining_seconds, dispatch_state, persistence_error, ack_ref, native_refs_json, review_filiation_json, permissions_json, source, correlation_id, observed_at, created_at, updated_at, last_idempotency_key, request_digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (tenant, environment, request.launch_id, request.mission_id, request.mission_type, request.state, request.initial_mandate, _canonical_json(request.acceptance_criteria), request.sha, request.historical_budget_seconds, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, now, request.idempotency_key, digest))
+                connection.commit()
+            except Exception:
+                try: connection.rollback()
+                except sqlite3.Error: pass
+                raise
+        row = self._get_launch_row(tenant, environment, request.launch_id)
+        view = self._launch_row_to_view(row); view["replayed"] = False; view["updated"] = False; return view
+
+    def get_launch(self, tenant: str, environment: str, launch_id: str) -> dict[str, Any]:
+        row = self._get_launch_row(tenant, environment, launch_id)
+        if row is None: raise CheckpointNotFound(f"no launch with identifier {launch_id!r}")
+        return self._launch_row_to_view(row)
+
+    def list_launches(self, tenant: str, environment: str, *, launch_id: str | None = None, mission_id: str | None = None, state: str | None = None, from_ts: str | None = None, to_ts: str | None = None, correlation_id: str | None = None, limit: int = 50) -> dict[str, Any]:
+        tenant, environment = self._scope(tenant, environment)
+        if limit < 1 or limit > 200: raise CheckpointError("limit must be between 1 and 200", code=ERR_INVALID_REQUEST)
+        clauses=["tenant=?","environment=?"]; params=[tenant,environment]
+        if launch_id: clauses.append("launch_id=?"); params.append(launch_id)
+        if mission_id: clauses.append("mission_id=?"); params.append(mission_id)
+        if state: clauses.append("state=?"); params.append(state.upper())
+        if correlation_id: clauses.append("correlation_id=?"); params.append(correlation_id)
+        if from_ts: clauses.append("COALESCE(observed_at, created_at) >= ?"); params.append(from_ts)
+        if to_ts: clauses.append("COALESCE(observed_at, created_at) <= ?"); params.append(to_ts)
+        where=" AND ".join(clauses)
+        connection = self._store._conn  # noqa: SLF001
+        with self._store._lock:  # noqa: SLF001
+            rows = connection.execute(f"SELECT * FROM evidence_launch WHERE {where} ORDER BY updated_at DESC, launch_id DESC LIMIT ?", (*params, limit+1)).fetchall()
+        items=[self._launch_row_to_view(dict(r)) for r in rows[:limit]]
+        truncated=len(rows)>limit
+        ambiguous=(not launch_id) and len(items)>1
+        return {"items":items,"count":len(items),"ambiguous":ambiguous,"truncated":truncated,"query":{"launch_id":launch_id,"mission_id":mission_id,"state":state,"from":from_ts,"to":to_ts,"correlation_id":correlation_id,"limit":limit}}
+
+    def record_launch_event(self, request: Any) -> dict[str, Any]:
+        tenant, environment = self._scope(request.tenant, request.environment)
+        try:
+            self._ensure_safe_identifier("idempotency_key", request.idempotency_key)
+            self._ensure_safe_identifier("launch_id", request.launch_id)
+        except self._contract.EvidenceContractError as exc:
+            raise CheckpointError(str(exc), code=ERR_INVALID_REQUEST) from None
+        digest=self._launch_event_digest(request); now=self._now(); observed_at=self._contract.normalize_timestamp(request.observed_at or now)
+        connection=self._store._conn  # noqa: SLF001
+        with self._store._lock:  # noqa: SLF001
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                launch=self._get_launch_row(tenant, environment, request.launch_id)
+                if launch is None: connection.rollback(); raise CheckpointNotFound(f"no launch with identifier {request.launch_id!r}")
+                existing=connection.execute("SELECT * FROM evidence_launch_event WHERE tenant=? AND environment=? AND launch_id=? AND idempotency_key=?", (tenant,environment,request.launch_id,request.idempotency_key)).fetchone()
+                if existing is not None:
+                    existing=dict(existing)
+                    if existing["request_digest"] != digest: connection.rollback(); raise IdempotencyConflict("idempotency key was already used with a different launch event")
+                    connection.rollback(); return {"launch_id":request.launch_id,"event_idempotency_key":request.idempotency_key,"kind":existing["kind"],"replayed":True,"observed_at":existing.get("observed_at"),"created_at":existing.get("created_at")}
+                connection.execute("""INSERT INTO evidence_launch_event(tenant, environment, launch_id, idempotency_key, kind, observed_at, payload_json, request_digest, created_at) VALUES (?,?,?,?,?,?,?,?,?)""", (tenant,environment,request.launch_id,request.idempotency_key,request.kind,observed_at,_canonical_json(request.payload),digest,now))
+                payload=request.payload or {}; updates=[]; params=[]
+                if request.kind=="ACK" and payload.get("ack_ref"): updates.append("ack_ref=?"); params.append(str(payload["ack_ref"]))
+                if request.kind=="NATIVE_ID" and payload.get("native_id"):
+                    refs=json.loads(launch.get("native_refs_json") or "[]"); nid=str(payload["native_id"])
+                    if nid not in refs: refs.append(nid); updates.append("native_refs_json=?"); params.append(_canonical_json(refs))
+                if request.kind=="REVIEW" and isinstance(payload.get("review"), dict):
+                    fil=json.loads(launch.get("review_filiation_json") or "[]"); fil.append(dict(payload["review"])); updates.append("review_filiation_json=?"); params.append(_canonical_json(fil))
+                if request.kind=="STATUS" and payload.get("state"): updates.append("state=?"); params.append(str(payload["state"]).upper())
+                if payload.get("sha"): updates.append("sha=?"); params.append(str(payload["sha"]).lower())
+                if updates:
+                    updates.append("updated_at=?"); params.append(now); params.extend([tenant,environment,request.launch_id])
+                    connection.execute(f"UPDATE evidence_launch SET {', '.join(updates)} WHERE tenant=? AND environment=? AND launch_id=?", params)
+                connection.commit()
+            except Exception:
+                try: connection.rollback()
+                except sqlite3.Error: pass
+                raise
+        return {"launch_id":request.launch_id,"event_idempotency_key":request.idempotency_key,"kind":request.kind,"replayed":False,"observed_at":observed_at,"created_at":now}
+
+    def list_launch_events(self, tenant: str, environment: str, launch_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+        tenant, environment = self._scope(tenant, environment)
+        if self._get_launch_row(tenant, environment, launch_id) is None: raise CheckpointNotFound(f"no launch with identifier {launch_id!r}")
+        connection=self._store._conn  # noqa: SLF001
+        with self._store._lock:  # noqa: SLF001
+            rows=connection.execute("""SELECT * FROM evidence_launch_event WHERE tenant=? AND environment=? AND launch_id=? ORDER BY created_at ASC, idempotency_key ASC LIMIT ?""",(tenant,environment,launch_id,limit)).fetchall()
+        out=[]
+        for r in rows:
+            d=dict(r); d["payload"]=json.loads(d.pop("payload_json") or "{}"); d.pop("request_digest",None); out.append(d)
+        return out
+
+    def get_launch_context(self, tenant: str, environment: str, launch_id: str, *, step_id: str | None = None) -> dict[str, Any]:
+        launch=self.get_launch(tenant,environment,launch_id)
+        events=self.list_launch_events(tenant,environment,launch_id)
+        checkpoint=None; checkpoint_error=None; mission_id=launch.get("mission_id"); resolved_step=step_id
+        if mission_id:
+            try:
+                if resolved_step:
+                    checkpoint=self.current(tenant,environment,mission_id,resolved_step)
+                else:
+                    tenant_s,env_s=self._scope(tenant,environment); connection=self._store._conn  # noqa: SLF001
+                    with self._store._lock:  # noqa: SLF001
+                        rows=connection.execute("""SELECT correlation_json, payload_json, revision, observed_at FROM evidence_record WHERE tenant=? AND environment=? AND source=? AND correlation_json LIKE ? ORDER BY observed_at DESC LIMIT 200""",(tenant_s,env_s,SOURCE,f'%"mission_id":"{mission_id}"%')).fetchall()
+                    candidates=[]
+                    for r in rows:
+                        corr=json.loads(r["correlation_json"] or "{}"); payload=json.loads(r["payload_json"] or "{}")
+                        if corr.get("mission_id")==mission_id:
+                            candidates.append({"step_id":payload.get("step_id") or corr.get("step_id"),"revision":int(r["revision"] or 0),"observed_at":r["observed_at"]})
+                    if candidates:
+                        candidates.sort(key=lambda x:(str(x.get("observed_at") or ""), x.get("revision") or 0))
+                        resolved_step=candidates[-1].get("step_id")
+                        if resolved_step: checkpoint=self.current(tenant,environment,mission_id,resolved_step)
+            except Exception as exc:  # noqa: BLE001
+                checkpoint_error={"code":getattr(exc,"code","internal"),"message":str(exc)}
+        return {"launch":launch,"initial_mandate":launch.get("initial_mandate"),"acceptance_criteria":launch.get("acceptance_criteria") or [],"sha":launch.get("sha"),"historical_budget_seconds":launch.get("historical_budget_seconds"),"budget_remaining_seconds":(checkpoint or {}).get("budget_remaining_seconds",launch.get("budget_remaining_seconds")),"current_checkpoint":checkpoint,"current_checkpoint_step_id":resolved_step,"review_filiation":launch.get("review_filiation") or [],"events":events,"ambiguity":{"ambiguous":False,"candidates":[]},"checkpoint_lookup_error":checkpoint_error}
 
 __all__ = [
     "CheckpointError",

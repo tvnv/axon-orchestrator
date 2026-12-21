@@ -41,6 +41,8 @@ from .contract import (
     ERROR_STATUS,
     ContractError,
     PublishRequest,
+    LaunchRegisterRequest,
+    LaunchEventRequest,
     contract_descriptor,
     negotiate_version,
 )
@@ -128,11 +130,17 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
         if contract_error is not None and isinstance(exc, contract_error):
             self._fail(ERR_INVALID_REQUEST, str(exc), None, api_version)
             return
-        # A locked or unreachable store is an availability fault, and the
-        # contract declares `unavailable` for exactly that.
+        # A locked or busy store is an availability fault, and the contract
+        # declares `unavailable` for exactly that.  Any other database fault
+        # is permanent and stays an internal error: reporting it as retryable
+        # would invite an endless retry loop.
         if isinstance(exc, sqlite3.OperationalError):
-            self._fail(ERR_UNAVAILABLE, "the Evidence Store is unavailable",
-                       None, api_version)
+            text = str(exc).lower()
+            if "locked" in text or "busy" in text:
+                self._fail(ERR_UNAVAILABLE, "the Evidence Store is unavailable",
+                           None, api_version)
+            else:
+                self._fail(ERR_INTERNAL, type(exc).__name__, None, api_version)
             return
         self._fail(ERR_INTERNAL, type(exc).__name__, None, api_version)
 
@@ -183,6 +191,39 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
                 self._send(200, {"api_version": api_version, "evidence": proof},
                            api_version)
                 return
+            # Launch discovery / context (additive v1 extension, #45/#770/#792)
+            if len(parts) >= 2 and parts[0] == "v1" and parts[1] == "launches":
+                tenant, environment = self._scope(query)
+                if len(parts) == 2:
+                    result = self.store.list_launches(
+                        tenant, environment,
+                        launch_id=(query.get("launch_id") or [None])[0],
+                        mission_id=(query.get("mission_id") or [None])[0],
+                        state=(query.get("state") or [None])[0],
+                        from_ts=(query.get("from") or [None])[0],
+                        to_ts=(query.get("to") or [None])[0],
+                        correlation_id=(query.get("correlation_id") or [None])[0],
+                        limit=int((query.get("limit") or ["50"])[0]),
+                    )
+                    self._send(200, {"api_version": api_version, **result}, api_version)
+                    return
+                launch_id = parts[2]
+                if len(parts) == 3:
+                    launch = self.store.get_launch(tenant, environment, launch_id)
+                    self._send(200, {"api_version": api_version, "launch": launch}, api_version)
+                    return
+                if len(parts) == 4 and parts[3] == "context":
+                    context = self.store.get_launch_context(
+                        tenant, environment, launch_id,
+                        step_id=(query.get("step_id") or [None])[0],
+                    )
+                    self._send(200, {"api_version": api_version, **context}, api_version)
+                    return
+                if len(parts) == 4 and parts[3] == "events":
+                    events = self.store.list_launch_events(tenant, environment, launch_id,
+                                                           limit=int((query.get("limit") or ["200"])[0]))
+                    self._send(200, {"api_version": api_version, "launch_id": launch_id, "events": events}, api_version)
+                    return
             self._send(404, _error_body(ERR_NOT_FOUND, "unknown endpoint",
                                         {"path": path}, api_version), api_version)
         except Exception as exc:  # noqa: BLE001 - every fault has a stable code
@@ -195,6 +236,38 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             path = unquote(parsed.path).rstrip("/")
             parts = [part for part in path.split("/") if part]
+            # Launch registration / events (additive v1 extension, #45/#770/#792)
+            if len(parts) >= 2 and parts[0] == "v1" and parts[1] == "launches":
+                tenant, environment = self._scope(query)
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    payload = json.loads(raw.decode("utf-8") or "{}")
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ContractError("request body must be valid JSON") from exc
+                if not isinstance(payload, Mapping):
+                    raise ContractError("request body must be a JSON object")
+                body = dict(payload)
+                for name, scoped in (("tenant", tenant), ("environment", environment)):
+                    if name in body and str(body[name]) != scoped:
+                        raise ContractError(f"{name} in the request body does not match the request scope")
+                body.setdefault("tenant", tenant)
+                body.setdefault("environment", environment)
+                if len(parts) == 2:
+                    req = LaunchRegisterRequest.from_mapping(body)
+                    result = self.store.register_launch(req)
+                    self._send(201 if not result.get("replayed") else 200,
+                               {"api_version": api_version, "launch": result, "replayed": bool(result.get("replayed"))}, api_version)
+                    return
+                if len(parts) == 4 and parts[3] == "events":
+                    req = LaunchEventRequest.from_mapping(body, launch_id=parts[2])
+                    result = self.store.record_launch_event(req)
+                    self._send(201 if not result.get("replayed") else 200,
+                               {"api_version": api_version, **result}, api_version)
+                    return
+                self._send(404, _error_body(ERR_NOT_FOUND, "unknown endpoint", {"path": path}, api_version), api_version)
+                return
+
             if not (len(parts) == 4 and parts[0] == "v1" and parts[1] == "checkpoints"):
                 self._send(404, _error_body(ERR_NOT_FOUND, "unknown endpoint",
                                             {"path": path}, api_version), api_version)
@@ -209,6 +282,15 @@ class EvidenceRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(payload, Mapping):
                 raise ContractError("request body must be a JSON object")
             body = dict(payload)
+            # The scope must not be ambiguous: a body that disagrees with
+            # the query scope is refused rather than silently resolved in
+            # favour of one of them.
+            for name, scoped in (("tenant", tenant), ("environment", environment)):
+                if name in body and str(body[name]) != scoped:
+                    raise ContractError(
+                        f"{name} in the request body does not match the "
+                        "request scope"
+                    )
             body.setdefault("tenant", tenant)
             body.setdefault("environment", environment)
             request = PublishRequest.from_mapping(body, mission_id=parts[2],

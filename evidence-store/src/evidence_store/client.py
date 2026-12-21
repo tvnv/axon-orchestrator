@@ -221,6 +221,41 @@ class EvidenceStoreClient:
             body=body,
         )
 
+    # -- launch extension (additive v1, #45/#770/#792) ----------------------
+    def register_launch(self, tenant: str, environment: str, launch_id: str, *,
+                        idempotency_key: str, mission_id: str, state: str = "DECLARED",
+                        **fields: Any) -> dict[str, Any]:
+        body = {"tenant": tenant, "environment": environment, "launch_id": launch_id,
+                "idempotency_key": idempotency_key, "mission_id": mission_id, "state": state}
+        body.update(fields)
+        return self._request("POST", "/v1/launches", query={"tenant": tenant, "environment": environment}, body=body)
+
+    def get_launch(self, tenant: str, environment: str, launch_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/v1/launches/{launch_id}", query={"tenant": tenant, "environment": environment})
+
+    def list_launches(self, tenant: str, environment: str, **filters: Any) -> dict[str, Any]:
+        query = {"tenant": tenant, "environment": environment}
+        for k in ("launch_id", "mission_id", "state", "from", "to", "correlation_id", "limit"):
+            if k in filters and filters[k] is not None:
+                query[k] = str(filters[k])
+        return self._request("GET", "/v1/launches", query=query)
+
+    def record_launch_event(self, tenant: str, environment: str, launch_id: str, *,
+                            idempotency_key: str, kind: str, payload: dict[str, Any] | None = None,
+                            observed_at: str | None = None) -> dict[str, Any]:
+        body = {"tenant": tenant, "environment": environment, "launch_id": launch_id,
+                "idempotency_key": idempotency_key, "kind": kind, "payload": payload or {}}
+        if observed_at is not None:
+            body["observed_at"] = observed_at
+        return self._request("POST", f"/v1/launches/{launch_id}/events",
+                             query={"tenant": tenant, "environment": environment}, body=body)
+
+    def get_launch_context(self, tenant: str, environment: str, launch_id: str, *, step_id: str | None = None) -> dict[str, Any]:
+        query = {"tenant": tenant, "environment": environment}
+        if step_id:
+            query["step_id"] = step_id
+        return self._request("GET", f"/v1/launches/{launch_id}/context", query=query)
+
 
 __all__ = [
     "Checkpoint",

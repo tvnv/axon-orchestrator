@@ -362,6 +362,250 @@ def negotiate_version(requested: str | None) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Launch vocabulary (additive v1 extension — #45 / #770 / #792)
+# ---------------------------------------------------------------------------
+
+#: Closed launch lifecycle states for discovery/filtering. Additive: unknown
+#: values are rejected on write but existing v1 checkpoint clients are unaffected.
+LAUNCH_STATES = (
+    "DECLARED",          # persisted before dispatch
+    "DISPATCHED",        # dispatch attempted/emitted
+    "ACKED",             # ACK/native correlation received
+    "RUNNING",
+    "DONE",
+    "FAILED",
+    "BLOCKED",
+    "CANCELLED",
+    "PERSISTENCE_FAILED",  # explicit trace when pre-dispatch persistence failed
+)
+
+#: Event kinds correlated to a launch (ACK/native/review/filiation/fact).
+LAUNCH_EVENT_KINDS = (
+    "ACK",
+    "NATIVE_ID",
+    "DISPATCH",
+    "REVIEW",
+    "FACT",
+    "STATUS",
+    "NOTE",
+)
+
+LAUNCH_REQUIRED_FIELDS = (
+    "launch_id",
+    "tenant",
+    "environment",
+    "state",
+    "mission_id",
+    "created_at",
+    "updated_at",
+)
+
+LAUNCH_OPTIONAL_FIELDS = (
+    "mission_type",
+    "initial_mandate",
+    "acceptance_criteria",
+    "sha",
+    "historical_budget_seconds",
+    "budget_remaining_seconds",
+    "dispatch_state",
+    "persistence_error",
+    "ack_ref",
+    "native_refs",
+    "review_filiation",
+    "permissions",
+    "source",
+    "correlation_id",
+    "observed_at",
+    "ambiguity",
+)
+
+
+def require_launch_state(value: Any) -> str:
+    text = require_text(value, "state", max_length=64).upper()
+    if text not in LAUNCH_STATES:
+        raise ContractError("state must be one of " + ", ".join(LAUNCH_STATES))
+    return text
+
+
+def require_launch_event_kind(value: Any) -> str:
+    text = require_text(value, "kind", max_length=64).upper()
+    if text not in LAUNCH_EVENT_KINDS:
+        raise ContractError("kind must be one of " + ", ".join(LAUNCH_EVENT_KINDS))
+    return text
+
+
+def _optional_text(data: Mapping[str, Any], name: str, max_length: int = 512) -> str | None:
+    raw = data.get(name)
+    if raw is None:
+        return None
+    return require_text(raw, name, max_length=max_length)
+
+
+def _optional_number(data: Mapping[str, Any], name: str) -> float | None:
+    raw = data.get(name)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ContractError(f"{name} must be a number")
+    value = float(raw)
+    if value < 0:
+        raise ContractError(f"{name} must not be negative")
+    return value
+
+
+def _optional_string_list(data: Mapping[str, Any], name: str, *, item_max: int = 256, max_items: int = 50) -> list[str]:
+    raw = data.get(name)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ContractError(f"{name} must be a list")
+    if len(raw) > max_items:
+        raise ContractError(f"{name} must not exceed {max_items} items")
+    out: list[str] = []
+    for i, item in enumerate(raw):
+        out.append(require_text(item, f"{name}[{i}]", max_length=item_max))
+    return out
+
+
+def _optional_object(data: Mapping[str, Any], name: str) -> dict[str, Any]:
+    raw = data.get(name)
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ContractError(f"{name} must be an object")
+    return dict(raw)
+
+
+@dataclass(frozen=True)
+class LaunchRegisterRequest:
+    """Validated request to register a GPT launch (idempotent, pre-dispatch safe)."""
+
+    tenant: str
+    environment: str
+    launch_id: str
+    idempotency_key: str
+    state: str
+    mission_id: str
+    mission_type: str | None
+    initial_mandate: str | None
+    acceptance_criteria: list[str]
+    sha: str | None
+    historical_budget_seconds: float | None
+    budget_remaining_seconds: float | None
+    dispatch_state: str | None
+    persistence_error: str | None
+    ack_ref: str | None
+    native_refs: list[str]
+    review_filiation: list[dict[str, Any]]
+    permissions: dict[str, Any]
+    source: str | None
+    correlation_id: str | None
+    observed_at: str | None
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any], *, launch_id: str | None = None) -> "LaunchRegisterRequest":
+        if not isinstance(value, Mapping):
+            raise ContractError("request body must be a JSON object")
+        data = dict(value)
+        body_launch_id = data.get("launch_id")
+        if launch_id is not None and body_launch_id is not None:
+            if require_identifier(body_launch_id, "launch_id") != require_identifier(launch_id, "launch_id"):
+                raise ContractError("launch_id does not match the request path")
+        resolved_launch_id = require_identifier(launch_id or body_launch_id, "launch_id")
+
+        review_raw = data.get("review_filiation")
+        review_filiation: list[dict[str, Any]] = []
+        if review_raw is not None:
+            if not isinstance(review_raw, list):
+                raise ContractError("review_filiation must be a list")
+            for i, item in enumerate(review_raw[:100]):
+                if not isinstance(item, Mapping):
+                    raise ContractError(f"review_filiation[{i}] must be an object")
+                entry = dict(item)
+                # normalize known refs; keep additive extra keys
+                if "sha" in entry and entry["sha"] is not None:
+                    entry["sha"] = require_sha(entry["sha"], f"review_filiation[{i}].sha")
+                if "role" in entry and entry["role"] is not None:
+                    entry["role"] = require_text(entry["role"], f"review_filiation[{i}].role", max_length=64)
+                if "status" in entry and entry["status"] is not None:
+                    entry["status"] = require_text(entry["status"], f"review_filiation[{i}].status", max_length=64)
+                review_filiation.append(entry)
+
+        permissions = _optional_object(data, "permissions")
+        # No implicit permission extension: permissions are a declared snapshot only.
+        if permissions.get("granted") is True:
+            # explicit granted flag is allowed as declarative data but never interpreted as authority here
+            pass
+
+        state = require_launch_state(data.get("state", "DECLARED"))
+        persistence_error = _optional_text(data, "persistence_error", max_length=2000)
+        if state == "PERSISTENCE_FAILED" and not persistence_error:
+            raise ContractError("persistence_error is required when state is PERSISTENCE_FAILED")
+
+        return cls(
+            tenant=require_identifier(data.get("tenant"), "tenant"),
+            environment=require_text(data.get("environment"), "environment", max_length=32).upper(),
+            launch_id=resolved_launch_id,
+            idempotency_key=require_identifier(data.get("idempotency_key"), "idempotency_key"),
+            state=state,
+            mission_id=require_identifier(data.get("mission_id"), "mission_id"),
+            mission_type=_optional_text(data, "mission_type", max_length=128),
+            initial_mandate=_optional_text(data, "initial_mandate", max_length=16000),
+            acceptance_criteria=_optional_string_list(data, "acceptance_criteria", item_max=2000, max_items=100),
+            sha=require_sha(data["sha"]) if data.get("sha") is not None else None,
+            historical_budget_seconds=_optional_number(data, "historical_budget_seconds"),
+            budget_remaining_seconds=_optional_number(data, "budget_remaining_seconds"),
+            dispatch_state=_optional_text(data, "dispatch_state", max_length=128),
+            persistence_error=persistence_error,
+            ack_ref=_optional_text(data, "ack_ref", max_length=512),
+            native_refs=_optional_string_list(data, "native_refs", item_max=256, max_items=100),
+            review_filiation=review_filiation,
+            permissions=permissions,
+            source=_optional_text(data, "source", max_length=200),
+            correlation_id=_optional_text(data, "correlation_id", max_length=256),
+            observed_at=_optional_text(data, "observed_at", max_length=64),
+        )
+
+
+@dataclass(frozen=True)
+class LaunchEventRequest:
+    tenant: str
+    environment: str
+    launch_id: str
+    idempotency_key: str
+    kind: str
+    observed_at: str | None
+    payload: dict[str, Any]
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any], *, launch_id: str | None = None) -> "LaunchEventRequest":
+        if not isinstance(value, Mapping):
+            raise ContractError("request body must be a JSON object")
+        data = dict(value)
+        body_launch_id = data.get("launch_id")
+        if launch_id is not None and body_launch_id is not None:
+            if require_identifier(body_launch_id, "launch_id") != require_identifier(launch_id, "launch_id"):
+                raise ContractError("launch_id does not match the request path")
+        payload = _optional_object(data, "payload")
+        # validate common correlation refs
+        for k in ("ack_ref", "native_id", "native_ref", "session_id", "run_id", "pr_url", "sha"):
+            if k in payload and payload[k] is not None:
+                if k == "sha":
+                    payload[k] = require_sha(payload[k], f"payload.{k}")
+                else:
+                    payload[k] = require_text(payload[k], f"payload.{k}", max_length=1024)
+        return cls(
+            tenant=require_identifier(data.get("tenant"), "tenant"),
+            environment=require_text(data.get("environment"), "environment", max_length=32).upper(),
+            launch_id=require_identifier(launch_id or body_launch_id, "launch_id"),
+            idempotency_key=require_identifier(data.get("idempotency_key"), "idempotency_key"),
+            kind=require_launch_event_kind(data.get("kind")),
+            observed_at=_optional_text(data, "observed_at", max_length=64),
+            payload=payload,
+        )
+
+
 def contract_descriptor() -> dict[str, Any]:
     """Machine-readable description of the contract (served by ``/v1/contract``)."""
     return {
@@ -373,6 +617,10 @@ def contract_descriptor() -> dict[str, Any]:
         "checkpoint_roles": list(CHECKPOINT_ROLES),
         "checkpoint_required_fields": list(CHECKPOINT_REQUIRED_FIELDS),
         "checkpoint_optional_fields": list(CHECKPOINT_OPTIONAL_FIELDS),
+        "launch_states": list(LAUNCH_STATES),
+        "launch_event_kinds": list(LAUNCH_EVENT_KINDS),
+        "launch_required_fields": list(LAUNCH_REQUIRED_FIELDS),
+        "launch_optional_fields": list(LAUNCH_OPTIONAL_FIELDS),
         "error_codes": list(ERROR_CODES),
         "error_status": dict(ERROR_STATUS),
         "endpoints": {
@@ -386,5 +634,10 @@ def contract_descriptor() -> dict[str, Any]:
             ),
             "revision_by_id": "GET /v1/revisions/{revision_id}",
             "evidence_by_id": "GET /v1/evidence/{evidence_id}",
+            "launches": "GET /v1/launches",
+            "launch_register": "POST /v1/launches",
+            "launch_get": "GET /v1/launches/{launch_id}",
+            "launch_context": "GET /v1/launches/{launch_id}/context",
+            "launch_event": "POST /v1/launches/{launch_id}/events",
         },
     }
