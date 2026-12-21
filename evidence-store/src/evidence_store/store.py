@@ -45,6 +45,7 @@ from typing import Any
 from .canonical import assert_canonical_capabilities, load_canonical
 from .contract import (
     ERR_IDEMPOTENCY_CONFLICT,
+    ERR_INTERNAL,
     ERR_INVALID_REQUEST,
     ERR_NOT_FOUND,
     ERR_REVISION_CONFLICT,
@@ -473,7 +474,7 @@ class CheckpointStore:
             # the current head any more.
             claim = self._claim(tenant, environment, request.idempotency_key)
             if claim is not None:
-                replay = self._replay(claim, digest)
+                replay = self._replay(claim, digest, request)
                 if replay is not None:
                     return replay
 
@@ -492,7 +493,7 @@ class CheckpointStore:
                 claim = self._claim(tenant, environment, request.idempotency_key)
                 if claim is not None:
                     connection.rollback()
-                    replay = self._replay(claim, digest)
+                    replay = self._replay(claim, digest, request)
                     if replay is not None:
                         return replay
                     raise IdempotencyConflict(
@@ -550,7 +551,7 @@ class CheckpointStore:
         )
 
     def _replay(self, claim: Mapping[str, Any],
-                digest: str) -> PublishResult | None:
+                digest: str, request: PublishRequest) -> PublishResult | None:
         """The result of an idempotent replay, or ``None`` when there is none.
 
         A claim whose request digest differs is a *conflict*, not a replay:
@@ -567,6 +568,16 @@ class CheckpointStore:
             raise CheckpointError(
                 "the canonical store did not retain the published revision",
                 code=ERR_INVALID_REQUEST,
+            )
+        expected_key = self._record_key(
+            request.tenant, request.environment, request.mission_id, request.step_id,
+        )
+        if (row["record_key"] != expected_key
+                or row["logical_key"] != claim["checkpoint_key"]
+                or row["revision"] != claim["revision"]):
+            raise CheckpointError(
+                "the idempotency claim does not match its checkpoint revision",
+                code=ERR_INTERNAL,
             )
         return PublishResult(
             revision=int(claim["revision"]),

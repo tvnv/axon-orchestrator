@@ -449,3 +449,23 @@ except Exception as exc:
     finally:
         blocker.rollback()
         blocker.close()
+
+
+def test_replay_rejects_a_claim_pointing_to_another_mission(store):
+    from evidence_store.store import CheckpointError
+
+    original = store.publish(publish_request())
+    other = store.publish(publish_request(mission_id="other", idempotency_key="other"))
+    with store._store._conn as connection:
+        connection.execute(
+            "UPDATE evidence_checkpoint_claim SET record_uid=? WHERE idempotency_key=?",
+            (other.record_uid, "publish-1"),
+        )
+
+    with pytest.raises(CheckpointError) as error:
+        store.publish(publish_request())
+
+    assert error.value.code == "internal"
+    assert store.current(TENANT, ENVIRONMENT, MISSION, STEP) == original.checkpoint
+    independent = publish_request(mission_id="independent", idempotency_key="independent")
+    assert store.publish(independent).revision == 1
