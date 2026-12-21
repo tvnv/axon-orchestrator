@@ -836,8 +836,19 @@ class CheckpointStore:
                     if existing.get("last_idempotency_key") == request.idempotency_key:
                         connection.rollback()
                         raise IdempotencyConflict("idempotency key was already used with a different launch request")
-                    connection.execute("""UPDATE evidence_launch SET mission_id=?, mission_type=?, state=?, initial_mandate=?, acceptance_criteria_json=?, sha=?, historical_budget_seconds=?, budget_remaining_seconds=?, dispatch_state=?, persistence_error=?, ack_ref=?, native_refs_json=?, review_filiation_json=?, permissions_json=?, source=?, correlation_id=?, observed_at=?, updated_at=?, last_idempotency_key=?, request_digest=? WHERE tenant=? AND environment=? AND launch_id=?""",
-                        (request.mission_id, request.mission_type, request.state, request.initial_mandate, _canonical_json(request.acceptance_criteria), request.sha, request.historical_budget_seconds, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, request.idempotency_key, digest, tenant, environment, request.launch_id))
+                    # M02.09 F03 (ported M02.10): mandate/AC/historical budget immutable.
+                    immutable = {
+                        "mission_id": (existing.get("mission_id"), request.mission_id),
+                        "initial_mandate": (existing.get("initial_mandate"), request.initial_mandate),
+                        "acceptance_criteria": (json.loads(existing.get("acceptance_criteria_json") or "[]"), request.acceptance_criteria),
+                        "historical_budget_seconds": (existing.get("historical_budget_seconds"), request.historical_budget_seconds),
+                    }
+                    changed = [k for k,(old_v,new_v) in immutable.items() if old_v != new_v]
+                    if changed:
+                        connection.rollback()
+                        raise IdempotencyConflict("launch immutable field(s) cannot be rewritten silently: " + ",".join(changed))
+                    connection.execute("""UPDATE evidence_launch SET mission_type=?, state=?, sha=?, budget_remaining_seconds=?, dispatch_state=?, persistence_error=?, ack_ref=?, native_refs_json=?, review_filiation_json=?, permissions_json=?, source=?, correlation_id=?, observed_at=?, updated_at=?, last_idempotency_key=?, request_digest=? WHERE tenant=? AND environment=? AND launch_id=?""",
+                        (request.mission_type, request.state, request.sha, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, request.idempotency_key, digest, tenant, environment, request.launch_id))
                     connection.commit()
                     row = self._get_launch_row(tenant, environment, request.launch_id)
                     view = self._launch_row_to_view(row); view["replayed"] = False; view["updated"] = True; return view
