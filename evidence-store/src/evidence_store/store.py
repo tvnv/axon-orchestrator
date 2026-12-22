@@ -114,6 +114,15 @@ CREATE TABLE IF NOT EXISTS evidence_launch_event (
   created_at TEXT NOT NULL,
   PRIMARY KEY (tenant, environment, launch_id, idempotency_key)
 );
+CREATE TABLE IF NOT EXISTS evidence_launch_idempotency (
+  tenant TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  launch_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_digest TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (tenant, environment, launch_id, idempotency_key)
+);
 CREATE INDEX IF NOT EXISTS evidence_launch_lookup
   ON evidence_launch(tenant, environment, mission_id, state, updated_at);
 """
@@ -829,14 +838,37 @@ class CheckpointStore:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 existing = self._get_launch_row(tenant, environment, request.launch_id)
-                if existing is not None:
-                    if existing["request_digest"] == digest:
-                        connection.rollback()
-                        view = self._launch_row_to_view(existing); view["replayed"] = True; return view
-                    if existing.get("last_idempotency_key") == request.idempotency_key:
-                        connection.rollback()
+                # Preserve the last attested legacy pair before changing the projection.
+                if existing is not None and existing.get("last_idempotency_key") and existing.get("request_digest"):
+                    connection.execute(
+                        """INSERT OR IGNORE INTO evidence_launch_idempotency(tenant, environment, launch_id, idempotency_key, request_digest, created_at) VALUES (?,?,?,?,?,?)""",
+                        (tenant, environment, request.launch_id, existing["last_idempotency_key"], existing["request_digest"], now),
+                    )
+                known = connection.execute(
+                    "SELECT request_digest FROM evidence_launch_idempotency WHERE tenant=? AND environment=? AND launch_id=? AND idempotency_key=?",
+                    (tenant, environment, request.launch_id, request.idempotency_key),
+                ).fetchone()
+                if known is not None:
+                    if known["request_digest"] != digest:
                         raise IdempotencyConflict("idempotency key was already used with a different launch request")
-                    # M02.09 F03 (ported M02.10): mandate/AC/historical budget immutable.
+                    if existing is None:
+                        raise CheckpointNotFound(f"no launch with identifier {request.launch_id!r}")
+                    connection.commit()
+                    view = self._launch_row_to_view(existing)
+                    view["replayed"] = True
+                    return view
+
+                if existing is not None:
+                    old_budget = existing.get("budget_remaining_seconds")
+                    new_budget = request.budget_remaining_seconds
+                    if (
+                        old_budget is not None and new_budget is not None and new_budget > old_budget
+                    ) or (
+                        existing.get("dispatch_state") == "DISPATCHED"
+                        and request.dispatch_state == "NOT_DISPATCHED"
+                    ):
+                        raise IdempotencyConflict("unattested launch update would regress dispatch or budget")
+                    # The initial mission contract is immutable.
                     immutable = {
                         "mission_id": (existing.get("mission_id"), request.mission_id),
                         "initial_mandate": (existing.get("initial_mandate"), request.initial_mandate),
@@ -847,13 +879,49 @@ class CheckpointStore:
                     if changed:
                         connection.rollback()
                         raise IdempotencyConflict("launch immutable field(s) cannot be rewritten silently: " + ",".join(changed))
+                    # F02: monotonic projection.
+                    existing_state = str(existing.get("state") or "").upper()
+                    existing_dispatch = str(existing.get("dispatch_state") or "").upper()
+                    new_state = str(request.state or "").upper() or existing_state
+                    new_dispatch = str(request.dispatch_state or "").upper() or existing_dispatch
+                    if existing_dispatch == "DISPATCHED" and new_dispatch != "DISPATCHED":
+                        new_dispatch = "DISPATCHED"
+                    if existing_state == "DISPATCHED" and new_state != "DISPATCHED":
+                        new_state = "DISPATCHED"
+                    ack_ref = existing.get("ack_ref")
+                    if request.ack_ref:
+                        ack_row = connection.execute(
+                            """SELECT 1 FROM evidence_launch_event
+                               WHERE tenant=? AND environment=? AND launch_id=? AND kind='ACK'
+                               AND json_extract(payload_json, '$.ack_ref')=? LIMIT 1""",
+                            (tenant, environment, request.launch_id, request.ack_ref),
+                        ).fetchone()
+                        if ack_row is not None:
+                            ack_ref = request.ack_ref
+                    merged_refs = list(json.loads(existing.get("native_refs_json") or "[]"))
+                    for ref in (request.native_refs or []):
+                        if ref not in merged_refs:
+                            merged_refs.append(ref)
+                    merged_filiation = list(json.loads(existing.get("review_filiation_json") or "[]"))
+                    for item in (request.review_filiation or []):
+                        if item not in merged_filiation:
+                            merged_filiation.append(item)
+                    budget_remaining = request.budget_remaining_seconds
+                    if budget_remaining is None:
+                        budget_remaining = existing.get("budget_remaining_seconds")
                     connection.execute("""UPDATE evidence_launch SET mission_type=?, state=?, sha=?, budget_remaining_seconds=?, dispatch_state=?, persistence_error=?, ack_ref=?, native_refs_json=?, review_filiation_json=?, permissions_json=?, source=?, correlation_id=?, observed_at=?, updated_at=?, last_idempotency_key=?, request_digest=? WHERE tenant=? AND environment=? AND launch_id=?""",
-                        (request.mission_type, request.state, request.sha, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, request.idempotency_key, digest, tenant, environment, request.launch_id))
+                        (request.mission_type, new_state, request.sha, budget_remaining, new_dispatch, request.persistence_error, ack_ref, _canonical_json(merged_refs), _canonical_json(merged_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, request.idempotency_key, digest, tenant, environment, request.launch_id))
+                    connection.execute("""INSERT OR IGNORE INTO evidence_launch_idempotency(tenant, environment, launch_id, idempotency_key, request_digest, created_at) VALUES (?,?,?,?,?,?)""",
+                        (tenant, environment, request.launch_id, request.idempotency_key, digest, now))
                     connection.commit()
                     row = self._get_launch_row(tenant, environment, request.launch_id)
                     view = self._launch_row_to_view(row); view["replayed"] = False; view["updated"] = True; return view
+                # An ACK event can only be appended after registration.
+                ack_ref = None
                 connection.execute("""INSERT INTO evidence_launch(tenant, environment, launch_id, mission_id, mission_type, state, initial_mandate, acceptance_criteria_json, sha, historical_budget_seconds, budget_remaining_seconds, dispatch_state, persistence_error, ack_ref, native_refs_json, review_filiation_json, permissions_json, source, correlation_id, observed_at, created_at, updated_at, last_idempotency_key, request_digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (tenant, environment, request.launch_id, request.mission_id, request.mission_type, request.state, request.initial_mandate, _canonical_json(request.acceptance_criteria), request.sha, request.historical_budget_seconds, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, request.ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, now, request.idempotency_key, digest))
+                    (tenant, environment, request.launch_id, request.mission_id, request.mission_type, request.state, request.initial_mandate, _canonical_json(request.acceptance_criteria), request.sha, request.historical_budget_seconds, request.budget_remaining_seconds, request.dispatch_state, request.persistence_error, ack_ref, _canonical_json(request.native_refs), _canonical_json(request.review_filiation), _canonical_json(request.permissions), request.source, request.correlation_id, observed_at, now, now, request.idempotency_key, digest))
+                connection.execute("""INSERT OR IGNORE INTO evidence_launch_idempotency(tenant, environment, launch_id, idempotency_key, request_digest, created_at) VALUES (?,?,?,?,?,?)""",
+                    (tenant, environment, request.launch_id, request.idempotency_key, digest, now))
                 connection.commit()
             except Exception:
                 try: connection.rollback()
@@ -905,6 +973,27 @@ class CheckpointStore:
                     existing=dict(existing)
                     if existing["request_digest"] != digest: connection.rollback(); raise IdempotencyConflict("idempotency key was already used with a different launch event")
                     connection.rollback(); return {"launch_id":request.launch_id,"event_idempotency_key":request.idempotency_key,"kind":existing["kind"],"replayed":True,"observed_at":existing.get("observed_at"),"created_at":existing.get("created_at")}
+                if request.kind == "ACK" and request.payload.get("ack_ref"):
+                    duplicate = connection.execute(
+                        """SELECT idempotency_key, kind, observed_at, payload_json, created_at
+                           FROM evidence_launch_event
+                           WHERE tenant=? AND environment=? AND launch_id=? AND kind='ACK'
+                           AND json_extract(payload_json, '$.ack_ref')=?
+                           ORDER BY created_at, idempotency_key LIMIT 1""",
+                        (tenant, environment, request.launch_id, request.payload["ack_ref"]),
+                    ).fetchone()
+                    if duplicate is not None:
+                        if json.loads(duplicate["payload_json"]) != request.payload:
+                            raise IdempotencyConflict("ACK reference was already used with different evidence")
+                        connection.rollback()
+                        return {
+                            "launch_id": request.launch_id,
+                            "event_idempotency_key": duplicate["idempotency_key"],
+                            "kind": duplicate["kind"],
+                            "replayed": True,
+                            "observed_at": duplicate["observed_at"],
+                            "created_at": duplicate["created_at"],
+                        }
                 connection.execute("""INSERT INTO evidence_launch_event(tenant, environment, launch_id, idempotency_key, kind, observed_at, payload_json, request_digest, created_at) VALUES (?,?,?,?,?,?,?,?,?)""", (tenant,environment,request.launch_id,request.idempotency_key,request.kind,observed_at,_canonical_json(request.payload),digest,now))
                 payload=request.payload or {}; updates=[]; params=[]
                 if request.kind=="ACK" and payload.get("ack_ref"): updates.append("ack_ref=?"); params.append(str(payload["ack_ref"]))
