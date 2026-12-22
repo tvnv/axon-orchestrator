@@ -858,6 +858,20 @@ class CheckpointStore:
                     raise IdempotencyConflict("idempotency key was already used with a different launch request")
 
                 if existing is not None:
+                    # M02.15 F02: unknown/unattested key must not regress a dispatched launch.
+                    # Backfill legacy attested key->digest pair for migration continuity.
+                    if known is None and existing.get("last_idempotency_key") and existing.get("request_digest"):
+                        connection.execute(
+                            """INSERT OR IGNORE INTO evidence_launch_idempotency(tenant, environment, launch_id, idempotency_key, request_digest, created_at) VALUES (?,?,?,?,?,?)""",
+                            (tenant, environment, request.launch_id, existing.get("last_idempotency_key"), existing.get("request_digest"), now),
+                        )
+                    if known is None:
+                        existing_dispatch = str(existing.get("dispatch_state") or "").upper()
+                        req_dispatch = str(request.dispatch_state or "").upper()
+                        req_state = str(request.state or "").upper()
+                        if existing_dispatch == "DISPATCHED" and (req_dispatch != "DISPATCHED" or req_state in ("DECLARED", "PENDING", "")):
+                            connection.rollback()
+                            raise IdempotencyConflict("stale/unknown idempotency key cannot regress a dispatched launch")
                     # M02.09 F03 (ported M02.10): mandate/AC/historical budget immutable.
                     immutable = {
                         "mission_id": (existing.get("mission_id"), request.mission_id),
