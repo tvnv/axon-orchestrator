@@ -45,14 +45,14 @@ fi
 
 if [[ -n "${SOURCE_REPO}" ]]; then
   echo "[canonical] source mirror: ${SOURCE_REPO}"
-  git -C "${SOURCE_REPO}" archive "${REVISION}" services/__init__.py services/monitor services/evidence_store/contract.py services/evidence_store/client.py \
+  git -C "${SOURCE_REPO}" archive "${REVISION}" services/__init__.py services/monitor services/evidence_store/contract.py services/evidence_store/client.py services/evidence_store/service.py \
     | tar -x -C "${WORK}"
 else
   echo "[canonical] source mirror: GitHub (network)"
   git init -q "${WORK}/repo"
   git -C "${WORK}/repo" remote add origin https://github.com/tvnv/axon-execution-mcp.git
   git -C "${WORK}/repo" fetch -q --depth 1 origin "${REVISION}"
-  git -C "${WORK}/repo" archive FETCH_HEAD services/__init__.py services/monitor services/evidence_store/contract.py services/evidence_store/client.py \
+  git -C "${WORK}/repo" archive FETCH_HEAD services/__init__.py services/monitor services/evidence_store/contract.py services/evidence_store/client.py services/evidence_store/service.py \
     | tar -x -C "${WORK}"
 fi
 
@@ -71,7 +71,8 @@ DERIVED_SRC="${REPO_DIR}/src/evidence_store"
 mkdir -p "${DERIVED_SRC}"
 cp "${TARGET}/services/evidence_store/contract.py" "${DERIVED_SRC}/contract.py"
 cp "${TARGET}/services/evidence_store/client.py" "${DERIVED_SRC}/client.py"
-echo "[canonical] materialised: ${DERIVED_SRC}/contract.py ${DERIVED_SRC}/client.py"
+cp "${TARGET}/services/evidence_store/service.py" "${DERIVED_SRC}/service.py"
+echo "[canonical] materialised: ${DERIVED_SRC}/contract.py ${DERIVED_SRC}/client.py ${DERIVED_SRC}/service.py"
 
 # Verify the extracted bytes against the pin declared in the API.
 python3 - "${TARGET}" <<'PY'
@@ -93,6 +94,8 @@ expected = {
         "f97041bcc57962a3e58a4c4753064a5ad32dc0a5798ea49c0cdefd474c884e2f",
     "services/evidence_store/client.py":
         "dccbb4052bc1d313f2ea811288bcec487ae98795cb14480c7c5813f83eea6af8",
+    "services/evidence_store/service.py":
+        "634d0fe9d3d4dc839a9aea3988498d9ef108b44218801c82b88cba286b304ab0",
 }
 for relative, digest in expected.items():
     path = root / relative
@@ -103,7 +106,7 @@ for relative, digest in expected.items():
         raise SystemExit(
             f"[canonical] FAILED: {relative} digest {actual} != pinned {digest}"
         )
-print("[canonical] verified: 6 files match the pinned digests")
+print("[canonical] verified: 7 files match the pinned digests")
 PY
 
 echo "[canonical] ready: ${TARGET}"
