@@ -1,8 +1,8 @@
-# AXON — Architecture Baseline v0.2
+# AXON — Architecture Baseline v0.3
 
-**Statut : référentiel canonique documentaire — v0.2 (réconcilié dev + main).**
+**Statut : référentiel canonique documentaire — v0.3 (réconcilié dev + main).**
 **Complétude documentaire : AMBER · Qualification opérationnelle DEV/MCP : UNKNOWN · M02 : GELÉ RED 3/3.**
-**Baselines intégrées:** CORE dev `f2d2c564`, Gateway main `ea84a24`, OpenClaw dev `f8839456`, Stabilizer main `0a92d30`, Orchestrator dev `3f78b0a4`.
+**Baselines intégrées (v0.3):** CORE dev `ba89da3c`, Gateway main `15667d7`, OpenClaw dev `f8839456`, Stabilizer main `80f8cb9`, Orchestrator dev `c5476cc`.
 
 ## Décisions de validation GPT/HITL — 22/12/2026 (A1–A4, préservées)
 
@@ -131,6 +131,19 @@ Preuves → checkpoints → audit (indépendant de CORE/Gateway runtime)
 - **Artefacts dérivés**: les copies dans `evidence-store/src/evidence_store/` sont générées au build/installation et gitignorées; elles ne sont plus maintenues séparément.
 - **Indépendance**: aucun appel runtime vers CORE; le service démarre avec ses artefacts installés.
 - **Mesure**: 6 implémentations maintenues → 3 (une par fichier); ~1258 lignes versionnées supprimées.
+
+## 4ter. Décisions métier WAVE (T03, analyse sémantique)
+
+| Décision | Propriétaire | Redondance démontrée | Disposition |
+|---|---|---|---|
+| Lancer ACTOR | moteur parallèle/séquentiel | aucune | KEEP |
+| Lancer REVIEWER | `wave_convergence` | enregistrement/jugement répartis | KEEP |
+| Déclencher FIX | parallèle (direct) / convergence (WAVE de remédiation) | effets distincts | KEEP |
+| Poursuivre convergence | `wave_convergence.generation_within_ceiling` | 5 dérivations du plafond + constante redéfinie 2x | DELETE/MERGE -> 1 propriétaire |
+| Reprendre | parallèle (ACTOR) / batch (notifications) | responsabilités distinctes | KEEP |
+| Terminalité | CORE par moteur | 2 `_notify_wave_terminal` (ledgers distincts) | KEEP justifié |
+
+Primitives partagées: `wave_primitives.py` (`canonical_json`, `fingerprint`, `iso_now*`, `store_now`, `parse_iso`, `BATCH_TERMINAL_STATES`, `WAVE_BARRIER_TERMINAL_STATUSES`).
 
 ## 5. Dette technique résiduelle
 
