@@ -79,10 +79,10 @@ Source du relevé v0.1 : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvn
 - `run_schema.py` — schéma SQL
 
 ### OpenClaw (axon-openclaw/app/)
-- `main.py` (1333 l.) — serveur HTTP, routes, modèles requête (`StartRequest`/`ContinueRequest`), orchestration
-- `http_schemas.py` (146 l.) — modèles réponse pydantic (MOVE T04)
+- `main.py` (1355 l.) — serveur HTTP, routes, modèles requête (`StartRequest`/`ContinueRequest`), orchestration
+- `http_schemas.py` (124 l.) — modèles réponse pydantic (MOVE T04)
 - `openclaw_state.py` (375 l.) — validation, adjudication delivery, READ model mission, projection session (MOVE T04)
-- `openclaw_signals.py` (237 l.) — émission best-effort des signaux Axon (MOVE T04)
+- `openclaw_signals.py` (236 l.) — émission best-effort des signaux Axon (MOVE T04)
 - `opencode_client.py` (1094 l.) — adaptateur OpenCode
 - `opencode_adapter_helpers.py` — helpers purs (extrait)
 - `openclaw_client.py` (446 l.) — adaptateur OpenClaw
@@ -182,7 +182,7 @@ Mesures: plafond 5 points de décision → 1; définitions de constante 2 → 1;
 
 ## 4quinquies. Urbanisation OpenClaw (T04)
 
-- **MOVE main.py**: `openclaw_state.py` (validation, delivery, READ model mission, projection), `http_schemas.py` (modèles réponse), `openclaw_signals.py` (émission des événements Axon). `StartRequest`/`ContinueRequest` restent dans `main.py` (oracles structurels AST). `main.py` 2012 → 1333 l. (−679, −33,7 %).
+- **MOVE main.py**: `openclaw_state.py` (validation, delivery, READ model mission, projection), `http_schemas.py` (modèles réponse), `openclaw_signals.py` (émission des événements Axon). `StartRequest`/`ContinueRequest` restent dans `main.py` (oracles structurels AST). `main.py` 2012 → 1355 l. (−657, −32,7 %).
 - **Acquis T04 précédents**: helpers purs OpenCode/OpenClaw/Kilo extraits (#95); Stabilizer `recovery.py` 2043 → 1570 l. (#131) et `delivery_evidence.py` extrait de `wave.py` (#132, `wave.py` 2451 → 2357 l.).
 - Git PR #96 (squash `00d1cb0`): +834/−756 (net +78). Stabilizer #132: +121/−99 (net +22).
 - Tests: ensemble FAILED/ERROR identique à `f8839456` (7 failed / 25 passed).
@@ -249,7 +249,7 @@ CORE : 6 nœuds sortent du SCC historique 64 (`coding_route_misc`, `coding_route
 - `gateway.py` (7545 l.: notification, artifact, run store, process management)
 
 ### OpenClaw
-- `main.py` (1333 l.: routes HTTP et orchestration de lancement/continuation)
+- `main.py` (1355 l.: routes HTTP et orchestration de lancement/continuation)
 - Classes clientes restantes (`opencode_client.py` 1094 l., `kilo_client.py` 582 l., `openclaw_client.py` 446 l.) — helpers purs déjà extraits
 
 ### Stabilizer
@@ -270,7 +270,7 @@ CORE : 6 nœuds sortent du SCC historique 64 (`coding_route_misc`, `coding_route
 | T01 | Traité (structurel) | Gateway: `gateway.py` 11715 → 7791 l. (−33,5 %); test set identique |
 | T02 | Traité (structurel) | CORE: `coding_routes.py` 4068 → 3195 (−21,5 %), `two_agent_review.py` 5176 → 3668 (−29,1 %); cycle `now()` résolu; test set identique |
 | T03 | Traité (sémantique) | Décisions WAVE KEEP/DELETE/MERGE documentées; plafond 5→1; constantes 2→1; fonctions dupliquées 6→0 |
-| T04 | Traité (structurel) | OpenClaw `main.py` 2012 → 1333 l.; helpers clients extraits; Stabilizer `recovery.py`/`wave.py` réduits; test sets identiques |
+| T04 | Traité (structurel) | OpenClaw `main.py` 2012 → 1355 l.; helpers clients extraits; Stabilizer `recovery.py`/`wave.py` réduits; test sets identiques |
 | T05 | Traité (structurel) | Référentiel v0.5; Evidence Store source canonique + pin SHA complet + wheel; bilan consolidé ci-dessous |
 | FIX final T00–T05 | Traité (structurel) | Cycles chargement CORE `[]`, Gateway `run_store` SCC `[]`, Stabilizer SCC `[6,2]`; plafond WAVE batch réconcilié; référentiel v0.5; J1–J3 NOT TESTED |
 
@@ -285,7 +285,7 @@ Aucune qualification fonctionnelle GREEN n'est déclarée; J1/J2/J3 restent diff
 | CORE | `time_utils.py` | 0 | 15 | +15 | ADD propriétaire unique horloge |
 | Gateway | `gateway.py` | 11715 | 7791 | −3924 (−33,5 %) | PR #82 +299/−273 (net +26) |
 | Gateway | `gateway_process_signal.py` | 0 | 180 | +180 | MOVE T01 |
-| OpenClaw | `main.py` | 2012 | 1333 | −679 (−33,7 %) | PR #96 +834/−756 (net +78, nouveaux modules inclus) |
+| OpenClaw | `main.py` | 2012 | 1355 | −657 (−32,7 %) | PR #96 +834/−756 (net +78, nouveaux modules inclus) |
 | OpenClaw | `opencode_client.py` | 1900 | 1094 | −806 (−42,4 %) | #95 (acquis antérieur) |
 | OpenClaw | `openclaw_client.py` | 1743 | 446 | −1297 (−74,4 %) | #95 |
 | OpenClaw | `kilo_client.py` | 1235 | 582 | −653 (−52,9 %) | #95 |
