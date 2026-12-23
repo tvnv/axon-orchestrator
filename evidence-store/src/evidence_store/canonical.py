@@ -38,7 +38,7 @@ CANONICAL_REPOSITORY = "tvnv/axon-execution-mcp"
 #: #770); ``ba1cf9e8`` is the review SHA of that same integration, named by
 #: the Genbutsu criteria of #45.  Both carry byte-identical
 #: ``services/monitor`` files, which the digest pin below enforces.
-CANONICAL_REVISION = "65424da5d2d0efd58887c682a978475ae3ba9e50"
+CANONICAL_REVISION = "f2d2c564"
 CANONICAL_REVIEW_REVISION = "ba1cf9e84a42517354e241fa36119d407b0e47d6"
 
 #: SHA-256 of every canonical file the service is allowed to rely on.
@@ -46,11 +46,15 @@ CANONICAL_DIGESTS: dict[str, str] = {
     "services/__init__.py":
         "c3f13c40ae919ef292bd4f3ae9e0def01091576eab026e1ddd1f98834e8e5825",
     "services/monitor/__init__.py":
-        "8f3c4664c28c2ac082334a859f5390e72c2b5e515804847af5524a2844582d06",
+        "abc25fe6c7f413641d481a645eb364045a946fa5b55ccaf5117cdfff052e5db7",
     "services/monitor/contract.py":
         "048f0a482d351d1f999ada5467574bf1459ad5606ce2c5dd11afde2c9307fa07",
     "services/monitor/store.py":
         "de4e8240035af8f80c777a23bd8991eb12a47f4756f5c138c73447fed0a907cd",
+    # F01 (T05 incremental): the Evidence Store contract is maintained in
+    # CORE and materialised here, never re-implemented.
+    "services/evidence_store/contract.py":
+        "f97041bcc57962a3e58a4c4753064a5ad32dc0a5798ea49c0cdefd474c884e2f",
 }
 
 #: Environment variable that pins the canonical checkout explicitly.
