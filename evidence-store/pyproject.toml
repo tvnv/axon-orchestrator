@@ -37,6 +37,17 @@ evidence-store-api = "evidence_store.__main__:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/evidence_store"]
 
+# The Evidence Store API files are derived artifacts materialised from the
+# canonical CORE source by scripts/fetch-canonical.sh and gitignored. They
+# must still ship in the wheel: declare them as artifacts so hatchling does
+# not drop them because of .gitignore.
+[tool.hatch.build]
+artifacts = [
+    "src/evidence_store/contract.py",
+    "src/evidence_store/client.py",
+    "src/evidence_store/service.py",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests/"]
 python_files = ["test_*.py", "*_test.py"]
