@@ -1,9 +1,10 @@
-# AXON-ARCHITECTURE-BASELINE v0.1
+# AXON — Architecture Baseline v0.2
 
-**Statut : référentiel canonique documentaire approuvé par le propriétaire le 22/12/2026 (A1–A4).**  
+**Statut : référentiel canonique documentaire — v0.2 (réconcilié dev + main).**
 **Complétude documentaire : AMBER · Qualification opérationnelle DEV/MCP : UNKNOWN · M02 : GELÉ RED 3/3.**
+**Baselines intégrées:** CORE dev `f2d2c564`, Gateway main `ea84a24`, OpenClaw dev `f8839456`, Stabilizer main `0a92d30`, Orchestrator dev `3f78b0a4`.
 
-## Décisions de validation GPT/HITL — 22/12/2026
+## Décisions de validation GPT/HITL — 22/12/2026 (A1–A4, préservées)
 
 | Décision | Validation |
 |---|---|
@@ -12,117 +13,173 @@
 | A3 — Autorité et preuves | CORE porte les décisions fonctionnelles et l'admission canonique ; Gateway/OpenClaw attestent les faits techniques, Evidence Store existant conserve la preuve d'origine indépendamment de la durée du CLI, SYBIL arbitre la reprise opérationnelle. Ne jamais relancer un processus pour réparer une preuve. Les faits courants sont ordonnés causalement ; le budget historique est non renouvelable. |
 | A4 — Gouvernance | Versionner ce référentiel avec ses sources SHA, distinguer AS-IS, TO-BE, écarts, décisions et hypothèses ; le référencer dans l'Intent Registry et les mandats des agents. Les zones UNKNOWN et l'AMBER documentaire demeurent visibles jusqu'à preuve. |
 
-Source du relevé v0.1 : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937691385). [Arbitrage M02.16 et gel](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7933473828). A1–A4 sont une décision documentaire, pas une attestation de conformité du runtime ni une autorisation de lancer, merger des candidats M02, déployer, modifier des budgets ou engager une implémentation. M01 et NF historiques sont préservés ; aucun R4.
+Source du relevé v0.1 : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937691385). A1–A4 sont une décision documentaire, pas une attestation de conformité du runtime ni une autorisation de lancer, merger des candidats M02, déployer, modifier des budgets ou engager une implémentation. M01 et NF historiques sont préservés ; aucun R4.
+
+## 1. Rôles et propriétaires
+
+| Composant | Rôle | Propriétaire |
+|---|---|---|
+| **CORE** (axon-execution-mcp) | Mission, état, budget, admission, terminalité, WAVE | Autorité métier unique |
+| **Gateway** (opencode-mcp-gateway) | GPT→OpenCode standalone: lancement, identité, suivi, RESULT/notifications | Indépendant de CORE/SYBIL |
+| **OpenClaw** | Adaptateurs d'exécution CORE, faits techniques | Transport + adaptateurs |
+| **Stabilizer** (axon-stabilizer) | Supervision, récupération, arbitre SYBIL | Indépendant (via Gateway ou CLI direct) |
+| **Orchestrator** | Gouvernance, coordination, registre d'intentions | Coordination |
+| **Evidence Store** | Preuves et checkpoints | Indépendant de CORE/Gateway runtime |
+
+### Règles de propriété
+- CORE est propriétaire unique des décisions métier, états, budgets, admission et terminalité.
+- SYBIL (Stabilizer) est arbitre de la récupération des incidents.
+- Gateway est standalone: pas de dépendance CORE/SYBIL pour les secours.
+- OpenCode Stabilizer lancé par Gateway ou CLI direct (CLI indépendant de Gateway).
+- Evidence Store: preuves et checkpoints, non autorité métier.
+
+## 2. Organisation du code par domaines
+
+### CORE (axon-execution-mcp/services/execution/)
+- `coding_routes.py` (4034 lignes) — persistance, sélection, administration des routes
+- `coding_route_health.py` — santé/cooldown (extrait)
+- `coding_route_candidates.py` — candidats/sélection (extrait)
+- `coding_route_deadlines.py` — calcul des délais (extrait)
+- `coding_route_pool.py` — pool/quota/evidence (extrait)
+- `coding_route_routing.py` — routing/probe (extrait)
+- `coding_route_validation.py` — validation/decode (extrait)
+- `coding_route_misc.py` / `misc2.py` — helpers purs (extraits)
+- `coding_route_qualification.py` — qualification OpenRouter (extrait, fusionné avec #1003)
+- `coding_route_resolution.py` — résolution des candidats (extrait)
+- `two_agent_review.py` (5146 lignes) — protocole, revue, convergence, FIX
+- `two_agent_review_json.py` — helpers JSON/verdict (extrait)
+- `two_agent_review_prompts.py` — prompts/lock (extrait)
+- `execution_register.py` — WAVE, protocol, monitoring, admin
+- `protocol_queue.py` — file d'attente protocolaire
+- `store.py` — stockage durable
+
+### Gateway (opencode-mcp-gateway/)
+- `gateway.py` (7915 lignes) — serveur MCP, lancement, suivi, notifications
+- `gateway_routing_helpers.py` — routing/admission (extrait)
+- `gateway_attempt_helpers.py` — attempt/trace (extrait)
+- `run_store.py` — stockage des runs
+- `run_schema.py` — schéma SQL
+
+### OpenClaw (axon-openclaw/app/)
+- `opencode_client.py` (1038 lignes) — adaptateur OpenCode
+- `opencode_adapter_helpers.py` — helpers purs (extrait)
+- `openclaw_client.py` (400 lignes) — adaptateur OpenClaw
+- `openclaw_adapter_helpers.py` — helpers purs (extrait)
+- `kilo_client.py` (554 lignes) — adaptateur Kilo
+- `kilo_adapter_helpers.py` — helpers purs (extrait)
+- `orchestrator.py` — dispatch et failover
+- `main.py` (1983 lignes) — serveur HTTP, routes
+
+### Stabilizer (axon-stabilizer/src/axon_stabilizer/)
+- `recovery.py` (1547 lignes) — récupération, procédures
+- `recovery_helpers.py` — helpers purs (extrait)
+- `independent_supervision.py` — supervision indépendante (SYBIL)
+- `wave.py` (2451 lignes) — WAVE, convergence, batch
+- `detection_api.py` (1583 lignes) — détection
+- `incident_admission.py` (1399 lignes) — admission incidents
+
+## 3. Interfaces et dépendances
+
+### Dépendances inter-composants
+```
+CORE ←── OpenClaw (adaptateurs, faits techniques)
+CORE ←── Gateway (standalone, pas de dépendance CORE pour secours)
+Stabilizer (SYBIL) ←── Gateway (lancement, suivi)
+Stabilizer (SYBIL) ←── OpenClaw (faits techniques)
+Evidence Store ←── (indépendant, preuves et checkpoints)
+```
+
+### Règles d'urbanisation
+1. **SIMPLIFY FIRST**: réduire la dette avant d'ajouter.
+2. **DELETE FIRST**: supprimer le code inutile avant de mutualiser.
+3. **REUSE FIRST**: réutiliser les primitives existantes.
+4. **ROOT CAUSE FIRST**: traiter la cause, pas le symptôme.
+5. Pas de façade qui laisse le monolithe intact.
+6. Pas de module misc générique ni de wrapper artificiel.
+7. Extraction réelle avec interfaces et dépendances explicites.
+8. Sens unique des dépendances (pas de cycle).
+9. Re-exports pour compatibilité ascendante.
+10. Instabilité transitoire acceptée pendant la transformation.
+
+## 4. Parcours d'exécution
+
+### GPT → OpenCode → RESULT (Gateway standalone)
+```
+GPT → Gateway (MCP) → CLI OpenCode → exécution → suivi → RESULT/notifications
+```
+
+### WAVE Axon (CORE)
+```
+Mission → WAVE → issues → tâches → admission → exécution (OpenClaw) → terminalité
+```
+
+### Supervision (Stabilizer/SYBIL)
+```
+Observation → détection → diagnostic → récupération (SYBIL arbitre)
+```
+
+### Evidence (Evidence Store)
+```
+Preuves → checkpoints → audit (indépendant de CORE/Gateway runtime)
+```
+
+## 5. Dette technique résiduelle
+
+### CORE
+- `CodingRoutesStore` (persistance/admin, ~3400 lignes) dans `coding_routes.py`
+- `two_agent_review.py` (5146 lignes: protocol class, capsule, repair)
+- `execution_register.py`, `protocol_queue.py`, `store.py` (monolithes)
+
+### Gateway
+- `gateway.py` (7915 lignes: notification, artifact, run store, process management)
+
+### OpenClaw
+- `main.py` (1983 lignes)
+- `openclaw_client.py` (400 lignes, classe restante)
+- `kilo_client.py` (554 lignes, classe restante)
+
+### Stabilizer
+- `wave.py` (2451 lignes)
+- `detection_api.py` (1583 lignes)
+- `independent_supervision.py` (1156 lignes)
+
+### Transversal
+- Evidence Store: duplication potentielle à vérifier
+- Contrats et clients: à mutualiser
+- Notifications: à consolider
+- Référentiel architectural: ce document (v0.2)
+
+## 6. Statut T00–T05
+
+| Lot | Statut | Mesure |
+|---|---|---|
+| T00 | En cours | Baseline mesurée, duplication identifiée |
+| T01 | En cours | Gateway: 11715 → 7915 lignes (−32,4 %) |
+| T02 | En cours | CORE: coding_routes 7084 → 4034 (−43,1 %), two_agent_review 6200 → 5146 (−17,0 %) |
+| T03 | En cours | Mutualisation: modules extraits, re-exports |
+| T04 | En cours | OpenClaw: 3 adapters urbanisés, Stabilizer: recovery extraite |
+| T05 | En cours | Référentiel v0.2 créé, Evidence Store à mutualiser |
+
+## 7. Règles d'urbanisation (rappel)
+
+1. SIMPLIFY FIRST: réduire la dette avant d'ajouter.
+2. DELETE FIRST: supprimer le code inutile avant de mutualiser.
+3. REUSE FIRST: réutiliser les primitives existantes.
+4. ROOT CAUSE FIRST: traiter la cause, pas le symptôme.
+5. Pas de façade qui laisse le monolithe intact.
+6. Pas de module misc générique ni de wrapper artificiel.
+7. Extraction réelle avec interfaces et dépendances explicites.
+8. Sens unique des dépendances (pas de cycle).
+9. Re-exports pour compatibilité ascendante.
+10. Instabilité transitoire acceptée pendant la transformation.
 
 ---
 
-## Relevé original de cartographie — provenance READ_ONLY
+## Provenance
 
-Le rapport ci-dessous est reproduit intégralement pour préserver les preuves, SHA et limites de l'analyse. Ses propositions et son ancien jalon doivent être lus à la lumière de la validation A1–A4 ci-dessus. Les assertions historiques concernent les baselines de code lues au 22/12/2026, et non une activation runtime attestée.
+- v0.1 (dev): décision documentaire A1–A4 du 22/12/2026, cartographie READ_ONLY.
+- v0.1 (main, T05): cartographie structurelle et mesures.
+- v0.2: réconciliation sélective — A1–A4 préservées, mesures T05 intégrées, SHA actualisés.
 
-# RESULT — AXON-ARCHITECTURE-BASELINE v0.1 · candidat READ_ONLY
-
-**Verdict documentaire AMBER.** Cartographie statique exploitable au jalon GPT/HITL. La couverture des chemins historiques, l’origine de chaque dispatch Gateway et l’inventaire exhaustif restent partiels. Qualification DEV/MCP actuelle **UNKNOWN**, M02 **GELÉ RED 3/3**, aucun R4. [GO propriétaire](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937553383) · [ACK](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937587159) · [Arbitrage de gel](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7933473828)
-
-**Sommaire** · A. Composants et environnements · B. Flux et preuves · C. Autorités · D. Cible · E. Écarts · F. Gouvernance et jalon
-
-## A. AS-IS — composants, baselines et environnements
-
-Relevé UTC `2026-12-22 04:57:25 UTC`. GitHub résout les six références de branche aux SHA ci-dessous. Les lectures de code sont épinglées à ces commits. Le shell Git HTTPS a échoué sur le proxy Cloud, puis le connecteur GitHub a fourni les commits et blobs. **Prouvé** vise le code et les objets Git lus. **Partiel** vise une chaîne incomplète ou un résultat historique attribué. **UNKNOWN** vise une preuve absente, notamment le processus actif et sa configuration effective.
-
-| Plan · branche et commit intégré | Rôle et interface observés |
-|---|---|
-| Contrôle/exécution · CORE · dev · [`554f98d4d31c1d7f879eefed446bc1415e336a88`](https://github.com/tvnv/axon-execution-mcp/commit/554f98d4d31c1d7f879eefed446bc1415e336a88) | FastMCP, catalogue de services et workers, WAVE/mission, registres Git et budget. PostgreSQL en déploiement prévu, SQLite local explicite. [server.py · L57–99](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/server.py#L57-L99) [server.py · L164–173](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/server.py#L164-L173) [services/execution/store.py · L2138–2199](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L2138-L2199) |
-| Exécution · Gateway · main · [`6ce569704d28e8af82f8a36dfc473b41fa7c28dd`](https://github.com/tvnv/opencode-mcp-gateway/commit/6ce569704d28e8af82f8a36dfc473b41fa7c28dd) | MCP launch/status/result, lancement CLI et SQLite technique. Unité systemd DEV. [README.md · L5–43](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/README.md#L5-L43) [deploy/opencode-mcp-gateway.service · L11–25](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/deploy/opencode-mcp-gateway.service#L11-L25) |
-| Contrôle/preuve · Orchestrator · dev · [`6fd91ea9f478b418981cbac188cb7e7f1cef4365`](https://github.com/tvnv/axon-orchestrator/commit/6fd91ea9f478b418981cbac188cb7e7f1cef4365) | Registre d’intentions, canal #12, contrat et API Evidence v1. Checkpoint canonique réutilisé et épinglé à CORE `65424da5d2d0efd58887c682a978475ae3ba9e50`. [AGENTS.md · L3–14](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/AGENTS.md#L3-L14) [evidence-store/README.md · L29–69](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/README.md#L29-L69) [evidence-store/src/evidence_store/canonical.py · L33–47](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/src/evidence_store/canonical.py#L33-L47) |
-| Supervision · Stabilizer/SYBIL · main · [`5d6a4bc51d79cc1d57649fb5efeb3638062af0e8`](https://github.com/tvnv/axon-stabilizer/commit/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8) | Collecte indépendante CORE/Axon S/Git, détection déterministe, incident durable, soumission et outbox avec lease. HTTP et workers ont des entrées CLI distinctes. [docs/ARCHITECTURE.md · L3–50](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/docs/ARCHITECTURE.md#L3-L50) [src/axon_stabilizer/cli.py · L43–94](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/src/axon_stabilizer/cli.py#L43-L94) |
-| Exécution · OpenClaw · dev · [`413289b9697d4201b7253954166779939b8b47c8`](https://github.com/tvnv/axon-openclaw/commit/413289b9697d4201b7253954166779939b8b47c8) | Relais HTTP start/status/continue, SessionStore et adaptateurs locaux/distants selon provider. ID public et ID provider séparés. [README.md · L1–38](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/README.md#L1-L38) [app/sessions.py · L16–84](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/sessions.py#L16-L84) |
-| Gouvernance · Axon · main · [`8b6a40df0f98b6be60d19f8f05dbe8d12a5dc0b9`](https://github.com/tvnv/Axon/commit/8b6a40df0f98b6be60d19f8f05dbe8d12a5dc0b9) | Knowledge, skills, templates et portefeuille D1–D6. Scopes disjoints et sérialisation des surfaces partagées. [README.md · L1–44](https://github.com/tvnv/Axon/blob/8b6a40df0f98b6be60d19f8f05dbe8d12a5dc0b9/README.md#L1-L44) [Axon #2](https://github.com/tvnv/Axon/issues/2) [Axon #5](https://github.com/tvnv/Axon/issues/5) |
-
-- **NUC DEV** · Gateway documenté en loopback `4097/mcp`, OpenCode local `49374`, SQLite runs et logs. Evidence v1 prévoit son propre service loopback `8100`. CORE `8094` et PostgreSQL `18720` sont des coordonnées **historiques déclarées**, avec une instance `8099/18710` distincte citée dans le backlog. L’activation actuelle des ports, workers, routes, stores et pins reste UNKNOWN. [README.md · L5–43](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/README.md#L5-L43) [evidence-store/README.md · L60–79](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/README.md#L60-L79) [axon-execution-mcp #740](https://github.com/tvnv/axon-execution-mcp/issues/740)
-- **Cloud / Railway / Codespace / PROD** · Codex Cloud est le poste de lecture de ce relevé. Les images CORE et OpenClaw documentent respectivement FastMCP avec Codex CLI et un bridge HTTP exposé sur `8000`. Railway dispose d’une configuration versionnée côté CORE. L’itinéraire Codespace et ses consommateurs restent UNKNOWN. PROD relève d’un mandat et d’une qualification distincts. Aucune preuve d’activation déduite de ces fichiers. [Dockerfile · L10–37](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/Dockerfile#L10-L37) [railway.yml · L1–24](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/railway.yml#L1-L24) [Dockerfile · L129–151](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/Dockerfile#L129-L151) [AGENTS.md](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/AGENTS.md)
-- **Candidats historiques M02.16**, objets Git vérifiés et comparés aux branches intégrées · CORE [244aab1b5523df3f9e0f146e0e7e2bc94eff3398](https://github.com/tvnv/axon-execution-mcp/compare/554f98d4d31c1d7f879eefed446bc1415e336a88...244aab1b5523df3f9e0f146e0e7e2bc94eff3398) +3, Gateway [dde5c52bdd7fe7f81983381a3daec8627ef86375](https://github.com/tvnv/opencode-mcp-gateway/compare/6ce569704d28e8af82f8a36dfc473b41fa7c28dd...dde5c52bdd7fe7f81983381a3daec8627ef86375) +4, Orchestrator [f6e5e7118a9bb063623a58c248d1ad7bd0a9e9db](https://github.com/tvnv/axon-orchestrator/compare/6fd91ea9f478b418981cbac188cb7e7f1cef4365...f6e5e7118a9bb063623a58c248d1ad7bd0a9e9db) +3. Le commit OpenClaw historique [43ca924fa1649eb5c165d36f825e6312e4bf0dbd](https://github.com/tvnv/axon-openclaw/compare/413289b9697d4201b7253954166779939b8b47c8...43ca924fa1649eb5c165d36f825e6312e4bf0dbd) est ancêtre de DEV, à 20 commits de distance. L’attribution du parcours courant repose sur les fichiers DEV relus en B. Les probes et résultats M02.16 appartiennent à la campagne Cloud historique. [RESULT ACTOR M02.16](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7932519493)
-
-## B. AS-IS — parcours source → effet → preuve → restitution
-
-| Parcours | Chaîne statique et frontière |
-|---|---|
-| GO / intention / mission | Le GO propriétaire borne l’autorisation. Le registre versionne l’intention et ses AC. CORE expose l’admission de lot et les demandes WAVE, puis persiste et réclame les items. Le contrat d’exécution maintient demandé/effectif et tentatives. La propagation universelle de `intent_id@version` reste UNKNOWN. [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) [services/execution/__init__.py · L1932–1963](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/__init__.py#L1932-L1963) [services/execution/__init__.py · L4598–4648](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/__init__.py#L4598-L4648) [services/execution/protocol_queue.py · L1482–1545](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L1482-L1545) [services/execution/protocol_queue.py · L1676–1720](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L1676-L1720) [services/execution/launch_contract.py · L107–150](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/launch_contract.py#L107-L150) |
-| WAVE simple, parallèle, batch et correction | Queue commune, identités d’unités, dépendances/checkpoint de base, batch et claim. Le lot natif a une admission et un plafond parallèle. Le cycle de mission réconcilie les unités et planifie le résidu. REVIEWER et FIX ont leurs propres dispatchs. La politique de revue reste orthogonale à l’ordonnancement. Le respect réel des scopes et l’isolation des échecs sont à qualifier. [services/execution/protocol_queue.py · L670–681](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L670-L681) [services/execution/protocol_queue.py · L1843–1904](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L1843-L1904) [services/execution/protocol_queue.py · L6901–6945](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L6901-L6945) [services/execution/__init__.py · L1893–1964](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/__init__.py#L1893-L1964) [services/execution/protocol_queue.py · L9215–9299](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9215-L9299) [services/execution/protocol_queue.py · L9430–9507](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9430-L9507) [services/execution/mission_chain.py · L356–490](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/mission_chain.py#L356-L490) [Axon #2](https://github.com/tvnv/Axon/issues/2) [axon-execution-mcp #740](https://github.com/tvnv/axon-execution-mcp/issues/740) |
-| Routage / fallback | CORE résout par phase, transmet route/provider/modèle et sépare l’évaluation financière de l’admission effective. Le refus financier est terminal pour cette décision et ne déclenche aucune rotation. Gateway consomme une projection versionnée quand active et garde des chemins de chaîne historique. OpenClaw dispose encore de sélection/fallback providers et d’un fallback de sources OpenCode. Le recouvrement statique impose de connaître la route effective et les capacités autorisées avant d’attribuer un fallback. [services/execution/protocol_queue.py · L8435–8447](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8435-L8447) [services/execution/protocol_queue.py · L8953–8995](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8953-L8995) [services/execution/coding_routes.py · L6484–6555](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/coding_routes.py#L6484-L6555) [gateway.py · L263–344](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L263-L344) [app/orchestrator.py · L189–254](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/orchestrator.py#L189-L254) [app/opencode_client.py · L1801–1898](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/opencode_client.py#L1801-L1898) |
-| WAVE → CORE → OpenClaw → OpenCode | `protocol_queue` transmet identité de mission, run et route à `store.launch_agent`. Le launcher choisit OpenClaw. Le client envoie `POST /agents/start` et peut joindre `mission_contract`. Le bridge normalise/vérifie budget et échéance, crée une session, lance le travail arrière-plan, puis `start_turn` dispatch l’adaptateur OpenCode qui appelle son propre `Popen`. **Cette branche contourne `Gateway.admit_run`.** Contrat budget/MCP transporté en partie. Couverture par la preuve canonique complète mandat/AC et ACK d’effet non démontrée. [services/execution/protocol_queue.py · L8959–8978](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8959-L8978) [services/execution/agent_launcher.py · L1074–1092](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/agent_launcher.py#L1074-L1092) [services/execution/agent_launcher.py · L1574–1620](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/agent_launcher.py#L1574-L1620) [services/openclaw/client.py · L208–235](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/openclaw/client.py#L208-L235) [app/main.py · L1347–1429](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/main.py#L1347-L1429) [app/main.py · L1490–1552](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/main.py#L1490-L1552) [app/main.py · L1253–1263](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/main.py#L1253-L1263) [app/orchestrator.py · L160–188](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/orchestrator.py#L160-L188) [app/opencode_client.py · L1133–1175](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/opencode_client.py#L1133-L1175) |
-| Missions liées au Gateway | CORE reconnaît les tentatives `gw_`, vérifie identité mission/session, impute le temps attesté et possède les reçus de reprise. La queue peut adopter la livraison Gateway après preuve d’attribution et d’ascendance Git. Côté Gateway, `launch_prompt → admit_run → lease → _spawn_fenced` est lisible. Ces deux moitiés prouvent intégration et réconciliation, couverture de tous les appelants CORE→Gateway **partielle**. [services/execution/store.py · L2451–2535](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L2451-L2535) [services/execution/store.py · L3792–3830](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L3792-L3830) [services/execution/store.py · L4214–4308](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L4214-L4308) [services/execution/protocol_queue.py · L9819–9886](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9819-L9886) [gateway.py · L9275–9325](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L9275-L9325) [gateway.py · L9928–9975](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L9928-L9975) |
-| Gateway direct / standalone et CLI direct | Gateway expose ses outils MCP à des appelants directs et possède admissions et budget de compatibilité dans RunStore. La base SQLite et le lease portent les faits process. CORE sait aussi préparer un workspace et exécuter un CLI local, avec captures de refs et comparaison Git. Ces chemins existent dans le code intégré. Leur consommation actuelle et le mapping précis avec un exécuteur Codespace restent UNKNOWN. [README.md · L63–130](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/README.md#L63-L130) [gateway.py · L9928–9956](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L9928-L9956) [services/execution/agent_launcher.py · L909–946](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/agent_launcher.py#L909-L946) [services/execution/agent_launcher.py · L1074–1128](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/agent_launcher.py#L1074-L1128) |
-| Effet, preuve, revue, restitution | Gateway vérifie l’epoch, persiste si configuré, inscrit l’intention de spawn, fait `Popen`, inscrit PID/session. `get_result` restitue la vue technique. CORE attache les preuves de livraison et réclame un verdict sur SHA. Une branche/PR, un code de sortie, un ACK transport et un verdict global sont quatre faits distincts. La convergence autorisée est de trois revues maximum, R0 puis au plus deux corrections, avec arrêt au plafond 3/3 et aucun R4. CORE possède l’événement terminal et la notification métier. #12 tient la restitution requise par le mandat, avec liens vers les preuves. Livraison automatique de chaque RESULT à #12 **UNKNOWN**. [gateway.py · L7960–8029](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L7960-L8029) [gateway.py · L10360–10391](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L10360-L10391) [services/execution/protocol_queue.py · L2768–2818](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L2768-L2818) [services/execution/protocol_queue.py · L9602–9644](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9602-L9644) [services/execution/two_agent_review.py · L881–935](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/two_agent_review.py#L881-L935) [services/execution/store.py · L7330–7475](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L7330-L7475) [axon-execution-mcp #740](https://github.com/tvnv/axon-execution-mcp/issues/740) [Exemple de RESULT historique](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7932519493) |
-| Interruption / reprise | Gateway réconcilie les processus actifs au démarrage, adopte un CLI vivant, et a des reprises bornées distinctes pour notifications et artefacts. CORE réconcilie les faits Git et les tentatives avant de reprendre le résidu, avec receipts et budget historiques. L’ACK de preuve après terminalisation du processus reste un cas distinct, cf. F01. [gateway.py · L11632–11682](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L11632-L11682) [services/execution/protocol_queue.py · L9888–9940](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9888-L9940) [services/execution/mission_watchdog.py · L174–210](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/mission_watchdog.py#L174-L210) [AGENTS.md · L27–53](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/AGENTS.md#L27-L53) |
-
-## C. Matrice des autorités et contrats
-
-La colonne WRITE exprime l’autorité de la cible approuvée. Les recouvrements intégrés sont explicités dans les cellules et en E. Les identifiants sont corrélés entre surfaces avec leur provenance et leur environnement.
-
-| Objet / décision | WRITE · lecteurs | Contrat, persistance et écart |
-|---|---|---|
-| Intention / satisfaction | Propriétaire HITL via registre Orchestrator · GPT, pilote, ACTOR, REVIEWER | Git versionné, `intent_id@version`, origine et décisions. Satisfaction fonctionnelle par AC et preuves. [.axon/intent/project-intent.md · L3–43](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/.axon/intent/project-intent.md#L3-L43) [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) |
-| GO / mandat / autorisation | Propriétaire pour la délégation, CORE pour son admission · pilote et exécuteurs mandatés | Liens GO/intention/AC, droits DEV et périmètre, autorisations d’écriture, intégration et dépense explicites. CORE matérialise le contrat initial structuré avant effet selon O#45. Le prompt effectif, distinct et expurgé, est construit pour le rôle et transporté au provider. Le champ de mandat reconstruit côté Gateway constitue un écart. [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [services/execution/protocol_queue.py · L7820–7891](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L7820-L7891) [launch_evidence_gate.py · L28–77](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/launch_evidence_gate.py#L28-L77) |
-| Admission, état et budget | CORE · adaptateurs, pilote, SYBIL | Mission/WAVE/item/run et historique. Stock CORE PostgreSQL ou SQLite selon mode. Budget historique, actif restant, échéance absolue, réserve et reprises selon mandat. Projection reçue côté OpenClaw sans recalcul de l’autorité. Ledger Gateway de compatibilité à délimiter D5. [services/execution/store.py · L2568–2629](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L2568-L2629) [services/execution/store.py · L4113–4320](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L4113-L4320) [app/sessions.py · L54–81](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/sessions.py#L54-L81) [gateway.py · L9928–9945](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L9928-L9945) |
-| Incident, reprise, fence | SYBIL arbitre l’incident. CORE autorise la reprise mission et les crédits. Chaque adaptateur écrit son lease/epoch technique · CORE et SYBIL relisent | Incident, mission, tentative d’origine, reçu de reprise et epoch courant. Distinguer continuation provider et reconstruction Git. Une génération plus récente peut réconcilier une preuve ancienne après vérification d’identité, sans recréer l’effet. [docs/ARCHITECTURE.md · L28–50](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/docs/ARCHITECTURE.md#L28-L50) [services/execution/store.py · L4214–4308](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L4214-L4308) [gateway.py · L7960–8029](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L7960-L8029) [app/sessions.py · L126–136](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/sessions.py#L126-L136) [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) |
-| Routage / paid | CORE pour ordre, autorisation et budget · Gateway/OpenClaw exécutent et remontent faits, GPT observe | Route/révision/phase/provider/modèle demandés et effectifs, invalidation et motif de fallback. Les deux adaptateurs conservent des décisions locales. Les flags et le paid gate effectifs restent UNKNOWN. [services/execution/protocol_queue.py · L8953–8995](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8953-L8995) [gateway.py · L129–148](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L129-L148) [gateway.py · L696–741](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L696-L741) [app/orchestrator.py · L189–254](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/orchestrator.py#L189-L254) [Axon #5](https://github.com/tvnv/Axon/issues/5) |
-| ACK / effet / Evidence | L’adaptateur produit le fait natif. Evidence conserve la preuve et l’idempotence. CORE écrit la projection fonctionnelle · lecteur distinct, Monitor, REVIEWER | Tenant/environnement, `mission_id`, `launch_id`, tentative, session, epoch d’origine, référence/digest et clé stable. ACK HTTP, ACK de réception d’une commande et preuve du lancement ont des contrats distincts. HTTP v1 `/launches`, `/events`, contexte, checkpoint et lecture par mission. États DECLARED/VERIFIED/MISSING/CONFLICT selon provenance. [services/evidence_store/service.py · L194–267](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/evidence_store/service.py#L194-L267) [services/evidence_store/store.py · L923–972](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/evidence_store/store.py#L923-L972) [services/evidence_store/store.py · L1011–1053](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/evidence_store/store.py#L1011-L1053) [axon-execution-mcp #770](https://github.com/tvnv/axon-execution-mcp/issues/770) |
-| Artefacts / verdict / PR / RESULT | ACTOR livre sous mandat, GitHub atteste repo/ref/PR/SHA, REVIEWER indépendant émet verdict/AC sur SHA, CORE décide intégration et terminalité autorisées, canal #12 restitue | Corréler SHA livré, SHA revu, SHA intégré, filiation et identité de publication. Processus terminé → fait technique. Mission terminale → décision CORE après réconciliation. RESULT publié → reçu du canal. PR avec disposition terminale ou transfert durable explicitement acquitté. [AGENTS.md · L8–29](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/AGENTS.md#L8-L29) [services/execution/mission_chain.py · L628–670](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/mission_chain.py#L628-L670) [services/execution/store.py · L7330–7449](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L7330-L7449) [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) [axon-execution-mcp #923](https://github.com/tvnv/axon-execution-mcp/issues/923) |
-
-## D. TO-BE — cible à valider
-
-**Vue fonctionnelle**
-
-```text
-Propriétaire → intentions et GO → GPT aux jalons → pilote délégué mandaté
-                                                    ↓
-                                                CORE mission
-                                    ↙ adapter / effet     ↘ verdict et restitution
-                         Gateway ou OpenClaw               Git / REVIEWER / #12
-                                    ↓                                  ↑
-                               faits natifs → Evidence Store ← preuves indépendantes
-                                    ↑                 ↓
-                            SYBIL observe et arbitre l’incident → décision CORE
-```
-
-Le pilote consomme RESULT, retrouve le contexte et prépare le jalon ou la continuation autorisée. CORE garde une autorité WRITE fonctionnelle. SYBIL conserve sa supervision indépendante et la décision d’incident. Gateway/OpenClaw attestent faits et réalisent les protections techniques. Orchestrator maintient les référentiels et les canaux. [axon-orchestrator #34](https://github.com/tvnv/axon-orchestrator/issues/34) [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [axon-execution-mcp #740](https://github.com/tvnv/axon-execution-mcp/issues/740)
-
-**Vue des déploiements et flux**
-
-```text
-ChatGPT / pilote autorisé ── MCP ──► CORE NUC DEV ──► PostgreSQL DEV
-                                      ├─ trajet Gateway DEV ──► CLI + SQLite local
-                                      └─ HTTP vers bridge OpenClaw configuré
-Adaptateurs / CORE / lecteurs ── API v1 ──► Evidence NUC DEV, service indépendant
-SYBIL ── observe ──► CORE / GitHub / faits techniques
-GitHub ──► preuves SHA/PR, registre, restitution #12
-Cloud ── lecture statique   |   Railway / CLI / Codespace ── selon mandat et preuves
-PROD ── frontière séparée   |   Gateway standalone ── exception D5 isolée
-```
-
-Les placements OpenClaw et les transports effectifs sont à qualifier. Réutiliser le service v1 et les primitives existantes. Après une interruption, réconcilier l’effet original puis publier sa preuve avec la même identité logique et la provenance ancienne. Préserver l’historique et les données legacy attestées, répondre explicitement aux clés ambiguës et conserver les budgets monotones. Sur le plan d’exécution, poursuivre les items indépendants sous isolation scopes/worktree/lease, sérialiser l’intégration partagée et exiger zéro effet dupliqué. FREE FIRST 24/7 dans les plafonds, paid gate fermé, ZERO ORPHAN PR, aucune remise à zéro de la réserve ou du budget. [evidence-store/README.md · L60–89](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/README.md#L60-L89) [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [Axon #2](https://github.com/tvnv/Axon/issues/2) [Axon #5](https://github.com/tvnv/Axon/issues/5) [axon-execution-mcp #923](https://github.com/tvnv/axon-execution-mcp/issues/923)
-
-## E. Écarts et qualification future
-
-| Écart / décision | Impact, criticité, confiance et preuve | Responsabilité, dépendance, ancrage existant |
-|---|---|---|
-| **F03 / D1–D2 — frontière d’admission** | P0, contournement Gateway prouvé statiquement sur WAVE/OpenClaw. CORE transporte le contrat de mission, tandis que le gate Gateway construit un enregistrement partiel avec AC vides. Le passage de toutes les routes par une même admission canonique avant effet reste partiel. [services/execution/protocol_queue.py · L8959–8978](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8959-L8978) [app/opencode_client.py · L1133–1175](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/app/opencode_client.py#L1133-L1175) [launch_evidence_gate.py · L28–77](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/launch_evidence_gate.py#L28-L77) | CORE propriétaire, Gateway/OpenClaw transporteurs. Dépend de l’identité mandat/AC, du budget et de la filiation, puis de la qualification de chaque route réellement utilisée. [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) AC-A/D/E · [axon-execution-mcp #770](https://github.com/tvnv/axon-execution-mcp/issues/770) |
-| **F01 / D2–D4 — effet terminal sans preuve réconciliée** | P0, confiance forte sur le cas **historique candidat Cloud** rapporté : un seul Popen, 503 puis `completed`, retour HTTP et toujours `NOT_DISPATCHED / ACK=NULL`; sweep manuel absent. La baseline intégrée montre persistance avant effet et reprise des runs actifs, sans preuve actuelle de réconciliation de l’ACK après terminalisation. [dde5c52bdd7fe7f81983381a3daec8627ef86375](https://github.com/tvnv/opencode-mcp-gateway/compare/6ce569704d28e8af82f8a36dfc473b41fa7c28dd...dde5c52bdd7fe7f81983381a3daec8627ef86375) [gateway.py · L7976–8029](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L7976-L8029) [gateway.py · L11655–11682](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L11655-L11682) [Probe historique F01](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7932519493) | Gateway atteste, Evidence conserve, SYBIL supervise, CORE réconcilie. Dépend de l’identité originale, d’un redémarrage couvrant processus déjà terminal et du retour du store. [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) AC-B · [axon-execution-mcp #770](https://github.com/tvnv/axon-execution-mcp/issues/770) |
-| **F02 / D1–D2 — idempotence, ACK exact et legacy** | P0, **partiel**. Les probes candidats rapportent référence originale, un événement, rejeu sous une autre clé et refus de régression 3400→3600 s sur cas legacy. CORE intégré garde la dernière clé de lancement et le journal d’événements possède son propre espace d’idempotence. La baseline miroir protégeait déjà le cas de budget de la probe selon l’ACTOR. Concurrence, perte de réponse avant/après commit, migration et clés irrécupérables restent à qualifier. [services/evidence_store/store.py · L923–972](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/evidence_store/store.py#L923-L972) [services/evidence_store/store.py · L1011–1053](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/evidence_store/store.py#L1011-L1053) [evidence-store/src/evidence_store/store.py](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/src/evidence_store/store.py) [244aab1b5523df3f9e0f146e0e7e2bc94eff3398](https://github.com/tvnv/axon-execution-mcp/compare/554f98d4d31c1d7f879eefed446bc1415e336a88...244aab1b5523df3f9e0f146e0e7e2bc94eff3398) [f6e5e7118a9bb063623a58c248d1ad7bd0a9e9db](https://github.com/tvnv/axon-orchestrator/compare/6fd91ea9f478b418981cbac188cb7e7f1cef4365...f6e5e7118a9bb063623a58c248d1ad7bd0a9e9db) [Probes historiques F02](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7932519493) | CORE et API Evidence Orchestrator. Dépend de la provenance et de l’ordre monotone des projections. [axon-execution-mcp #770](https://github.com/tvnv/axon-execution-mcp/issues/770) · [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) AC-C/D |
-| **D3–D4 — arbitrage et surveillances** | P0 pour une reprise concurrente, **partiel**. SYBIL documente verdict, outbox et lease. Gateway conserve watchdog, état de mission locale et reprises. CORE a ses reçus et son watchdog. La distribution effective des décisions et l’autonomie de SYBIL ne découlent pas de la présence de ces composants. [docs/ARCHITECTURE.md · L28–62](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/docs/ARCHITECTURE.md#L28-L62) [gateway.py · L7451–7514](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L7451-L7514) [services/execution/mission_watchdog.py · L465–551](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/mission_watchdog.py#L465-L551) | SYBIL et CORE, dépendance Gateway. Cause à qualifier : décision redondante vs protection locale nécessaire, en conservant les protections et la vivacité. [Stabilizer #79](https://github.com/tvnv/axon-stabilizer/issues/79) · [opencode-mcp-gateway #26](https://github.com/tvnv/opencode-mcp-gateway/issues/26) · [axon-execution-mcp #741](https://github.com/tvnv/axon-execution-mcp/issues/741) |
-| **D5 — standalone Gateway** | P1, entrée directe et store prouvés, consommateurs actifs UNKNOWN. Un appel direct ne suffit pas à attribuer une mission CORE. La frontière de budget/WRITE des usages legacy nécessite un inventaire opérationnel avant retrait. [README.md · L63–130](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/README.md#L63-L130) [gateway.py · L9928–9956](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L9928-L9956) | Gateway et CORE. Dépend des consommateurs attestés et de la compatibilité. [opencode-mcp-gateway #26](https://github.com/tvnv/opencode-mcp-gateway/issues/26) · [Axon #5](https://github.com/tvnv/Axon/issues/5) |
-| **D1 / M03 — routage et paid** | P0 autorisation, P1 continuité. La projection native coexiste avec des sélecteurs locaux, le contrôle de ticket Gateway est conditionnel et diffère du paid gate métier. Aucun état réel du paid gate ni capacité 24/7 établi. [gateway.py · L263–344](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L263-L344) [gateway.py · L696–741](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/gateway.py#L696-L741) [services/execution/protocol_queue.py · L8953–8995](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L8953-L8995) | CORE autorise, adaptateurs prouvent les routes effectives. Dépend du snapshot phase/révision/quota et des états de fallback. [axon-execution-mcp #871](https://github.com/tvnv/axon-execution-mcp/issues/871) · [opencode-mcp-gateway #35](https://github.com/tvnv/opencode-mcp-gateway/issues/35) · [Axon #5](https://github.com/tvnv/Axon/issues/5) |
-| **D6 — trajectoire et qualification** | P0 gouvernance, décision prouvée. M01 porte la trajectoire incrémentale et la qualification par usage. La complétude intégrée D1–D5 et le maintien des acquis sur DEV/MCP restent partiels. Le gel M02 interdit toute réadmission sous ce mandat. [services/execution/mission_chain.py · L356–490](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/mission_chain.py#L356-L490) [Axon #5](https://github.com/tvnv/Axon/issues/5) [Gel et jalon](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7933473828) | M01 historique, pilote, CORE et SYBIL. Dépend d’un mandat distinct pour les preuves réelles et du maintien des budgets/NF historiques. [axon-execution-mcp #740](https://github.com/tvnv/axon-execution-mcp/issues/740) · [axon-execution-mcp #741](https://github.com/tvnv/axon-execution-mcp/issues/741) |
-| **Revue, PR et publication** | P1, primitives attestation Git et terminalité présentes. Lecture indépendante par mission, réconciliation PR avec ACK de transfert et RESULT durable pour toutes routes à qualifier. [services/execution/protocol_queue.py · L9819–9886](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/protocol_queue.py#L9819-L9886) [services/execution/store.py · L7330–7475](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/services/execution/store.py#L7330-L7475) | CORE, REVIEWER et canal Orchestrator. Dépend des corrélations SHA/PR/mission, de l’identité de publication et des AC v1. [axon-execution-mcp #923](https://github.com/tvnv/axon-execution-mcp/issues/923) · [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) AC-D/E |
-
-Les critères futurs sont ceux de O#45 AC-A–E, complétés par INT-AX-001/002 v2 et D1–D6. Qualifier le résidu réel après réconciliation des preuves acquises, notamment ACK tardif après effet terminal, migration conservatrice, isolation d’un item indépendant, revue exact SHA et lecture du contrat par un agent distinct. Aucun cycle correctif ni test de runtime exécuté ici. [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) [Axon #5](https://github.com/tvnv/Axon/issues/5)
-
-## F. Gouvernance, provenance et checkpoint GPT/HITL
-
-- **Oracle** · INT-AX-001@2 et INT-AX-002@2, ACTIVE / UNASSESSED. Le registre intégré au SHA Orchestrator ci-dessus et le registre historique `b2a5009f565e073efcc57670bbb915cd41f31b2b` ont le même blob vérifié `b4bae82044100358ce4e806b45a980adb8e194d9`. D1–D6 et arbitrage M02 relèvent des décisions approuvées. La présente synthèse reste candidate. [.axon/intent/project-intent.md · L3–45](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/.axon/intent/project-intent.md#L3-L45) [b2a5009f565e073efcc57670bbb915cd41f31b2b](https://github.com/tvnv/axon-orchestrator/compare/6fd91ea9f478b418981cbac188cb7e7f1cef4365...b2a5009f565e073efcc57670bbb915cd41f31b2b) [Axon #5](https://github.com/tvnv/Axon/issues/5) [Décision propriétaire](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7933473828)
-- **Inventaire documentaire constaté** · Registre et règles Orchestrator, README Evidence v1 et son pin, README CORE/Gateway/OpenClaw, architecture et INT-S-001 de Stabilizer, knowledge et skills Axon. Les AGENTS.md racine de CORE, Gateway, Orchestrator et OpenClaw ont été lus. Les lectures directes de AGENTS.md racine Axon/Stabilizer ont répondu 404. Le connecteur a servi les fichiers ciblés, sans exposer une arborescence exploitable via sa lecture de répertoire. L’exhaustivité des documents et des AGENTS.md imbriqués reste donc partielle. [AGENTS.md](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/AGENTS.md) [AGENTS.md](https://github.com/tvnv/axon-execution-mcp/blob/554f98d4d31c1d7f879eefed446bc1415e336a88/AGENTS.md) [AGENTS.md](https://github.com/tvnv/opencode-mcp-gateway/blob/6ce569704d28e8af82f8a36dfc473b41fa7c28dd/AGENTS.md) [AGENTS.md](https://github.com/tvnv/axon-openclaw/blob/413289b9697d4201b7253954166779939b8b47c8/AGENTS.md) [evidence-store/README.md](https://github.com/tvnv/axon-orchestrator/blob/6fd91ea9f478b418981cbac188cb7e7f1cef4365/evidence-store/README.md) [docs/ARCHITECTURE.md](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/docs/ARCHITECTURE.md) [docs/INTENT_REGISTRY.md](https://github.com/tvnv/axon-stabilizer/blob/5d6a4bc51d79cc1d57649fb5efeb3638062af0e8/docs/INTENT_REGISTRY.md) [knowledge/AXON_MCP_ARCHITECTURE.md](https://github.com/tvnv/Axon/blob/8b6a40df0f98b6be60d19f8f05dbe8d12a5dc0b9/knowledge/AXON_MCP_ARCHITECTURE.md) [README.md · L1–44](https://github.com/tvnv/Axon/blob/8b6a40df0f98b6be60d19f8f05dbe8d12a5dc0b9/README.md#L1-L44)
-- **Emplacement unique proposé** · Orchestrator `docs/AXON-ARCHITECTURE-BASELINE.md`, indexé depuis le registre existant après validation. Le document pointerait vers les contrats de composants et AC propriétaires existants. #12 porte aujourd’hui la remise versionnée et sa provenance. Cet emplacement est une proposition documentaire. [axon-orchestrator #42](https://github.com/tvnv/axon-orchestrator/issues/42) [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [axon-orchestrator #34](https://github.com/tvnv/axon-orchestrator/issues/34)
-- **Limites du livrable** · Refs et blobs vérifiés, comparaison historique vérifiée, WAVE/OpenClaw démontré statiquement. Appelants directs de Gateway et usages standalone non exhaustifs, Codespace UNKNOWN, activation et configuration DEV/MCP/PG actuelles UNKNOWN. F01/F02 sont attribués à leur RESULT historique avec les limites des probes. Aucun test, lancement, mutation de dépôt/runtime/NF, commit, PR, déploiement ou dépense. Écritures externes limitées à l’ACK et au présent RESULT. [Campagne historique](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7932519493) [ACK](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937587159)
-
-**Jalon GPT/HITL** · Valider l’emplacement proposé et la frontière D5, avec inventaire des consommateurs réels comme condition préalable à toute migration. Confirmer l’interprétation de l’AC-B : CORE possède le verdict, SYBIL arbitre la reprise opérationnelle et Evidence conserve la preuve originale après fin du processus et changement d’epoch. La remise s’arrête à ce jalon. M02 GELÉ RED 3/3. Aucun R4. [axon-orchestrator #45](https://github.com/tvnv/axon-orchestrator/issues/45) [Axon #5](https://github.com/tvnv/Axon/issues/5) [Arbitrage propriétaire](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7933473828)
+Source du relevé v0.1 dev : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937691385).
+Source du relevé T05 main : commit `d990f9e` sur main (Orchestrator).
