@@ -1,8 +1,8 @@
-# AXON — Architecture Baseline v0.3
+# AXON — Architecture Baseline v0.4
 
-**Statut : référentiel canonique documentaire — v0.3 (réconcilié dev + main).**
+**Statut : référentiel canonique documentaire — v0.4 (réconcilié dev + main).**
 **Complétude documentaire : AMBER · Qualification opérationnelle DEV/MCP : UNKNOWN · M02 : GELÉ RED 3/3.**
-**Baselines intégrées (v0.3):** CORE dev `ba89da3c`, Gateway main `15667d7`, OpenClaw dev `f8839456`, Stabilizer main `80f8cb9`, Orchestrator dev `c5476cc`.
+**Baselines intégrées (v0.4):** CORE dev `110cf837`, Gateway main `15667d7`, OpenClaw dev `00d1cb0`, Stabilizer main `aaeea2a`, Orchestrator dev `47d86d7`.
 
 ## Décisions de validation GPT/HITL — 22/12/2026 (A1–A4, préservées)
 
@@ -36,7 +36,12 @@ Source du relevé v0.1 : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvn
 ## 2. Organisation du code par domaines
 
 ### CORE (axon-execution-mcp/services/execution/)
-- `coding_routes.py` (4034 lignes) — persistance, sélection, administration des routes
+- `time_utils.py` (15 l.) — horloge UTC canonique, feuille sans dépendance (T02)
+- `coding_routes.py` (3195 l.) — API durable et orchestration des routes; compose les mixins ci-dessous
+- `coding_route_store_selection.py` — lecture sélection/usage/coûts-verts (MOVE T02)
+- `coding_route_store_orphans.py` — réconciliation des compteurs orphelins (MOVE T02)
+- `coding_route_store_incidents.py` — reclassification d'incidents (MOVE T02)
+- `coding_route_store_pin_audit.py` — audit pins/déni (MOVE T02)
 - `coding_route_health.py` — santé/cooldown (extrait)
 - `coding_route_candidates.py` — candidats/sélection (extrait)
 - `coding_route_deadlines.py` — calcul des délais (extrait)
@@ -44,39 +49,52 @@ Source du relevé v0.1 : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvn
 - `coding_route_routing.py` — routing/probe (extrait)
 - `coding_route_validation.py` — validation/decode (extrait)
 - `coding_route_misc.py` / `misc2.py` — helpers purs (extraits)
-- `coding_route_qualification.py` — qualification OpenRouter (extrait, fusionné avec #1003)
+- `coding_route_qualification.py` — qualification OpenRouter (extrait)
+- `coding_routes_qualification.py` — seeds/qualification (extrait)
 - `coding_route_resolution.py` — résolution des candidats (extrait)
-- `two_agent_review.py` (5146 lignes) — protocole, revue, convergence, FIX
+- `two_agent_review.py` (3668 l.) — protocole, revue, convergence, FIX; compose les mixins ci-dessous
+- `two_agent_review_lifecycle.py` — cycle de vie mission, budget, skills, clôtures (MOVE T02)
+- `two_agent_review_progress.py` — progression fonctionnelle et watchdog (MOVE T02)
+- `two_agent_review_git.py` — vérification Git/capsule/plan (MOVE T02)
+- `two_agent_review_rotation.py` — rotation de routes et no-progress (MOVE T02)
 - `two_agent_review_json.py` — helpers JSON/verdict (extrait)
 - `two_agent_review_prompts.py` — prompts/lock (extrait)
+- `wave_primitives.py` — vocabulaire/helpers WAVE partagés (T03)
+- `wave_convergence.py` — propriétaire unique `generation_within_ceiling` (T03)
 - `execution_register.py` — WAVE, protocol, monitoring, admin
 - `protocol_queue.py` — file d'attente protocolaire
 - `store.py` — stockage durable
 
 ### Gateway (opencode-mcp-gateway/)
-- `gateway.py` (7915 lignes) — serveur MCP, lancement, suivi, notifications
+- `gateway.py` (7791 l.) — serveur MCP, lancement, suivi, notifications
+- `gateway_process_signal.py` (180 l.) — identité PID, pgid, pidfd, kill borné (MOVE T01)
 - `gateway_routing_helpers.py` — routing/admission (extrait)
 - `gateway_attempt_helpers.py` — attempt/trace (extrait)
 - `run_store.py` — stockage des runs
 - `run_schema.py` — schéma SQL
 
 ### OpenClaw (axon-openclaw/app/)
-- `opencode_client.py` (1038 lignes) — adaptateur OpenCode
+- `main.py` (1333 l.) — serveur HTTP, routes, modèles requête (`StartRequest`/`ContinueRequest`), orchestration
+- `http_schemas.py` (146 l.) — modèles réponse pydantic (MOVE T04)
+- `openclaw_state.py` (375 l.) — validation, adjudication delivery, READ model mission, projection session (MOVE T04)
+- `openclaw_signals.py` (237 l.) — émission best-effort des signaux Axon (MOVE T04)
+- `opencode_client.py` (1094 l.) — adaptateur OpenCode
 - `opencode_adapter_helpers.py` — helpers purs (extrait)
-- `openclaw_client.py` (400 lignes) — adaptateur OpenClaw
+- `openclaw_client.py` (446 l.) — adaptateur OpenClaw
 - `openclaw_adapter_helpers.py` — helpers purs (extrait)
-- `kilo_client.py` (554 lignes) — adaptateur Kilo
+- `kilo_client.py` (582 l.) — adaptateur Kilo
 - `kilo_adapter_helpers.py` — helpers purs (extrait)
 - `orchestrator.py` — dispatch et failover
-- `main.py` (1983 lignes) — serveur HTTP, routes
 
 ### Stabilizer (axon-stabilizer/src/axon_stabilizer/)
-- `recovery.py` (1547 lignes) — récupération, procédures
+- `recovery.py` (1570 l.) — récupération, procédures
 - `recovery_helpers.py` — helpers purs (extrait)
+- `wave.py` (2357 l.) — WAVE, convergence, batch
+- `delivery_evidence.py` (116 l.) — lectures pures de preuve de livraison (MOVE T04)
+- `detection_api.py` (1583 l.) — détection
+- `incident_admission.py` (1399 l.) — admission incidents
 - `independent_supervision.py` — supervision indépendante (SYBIL)
-- `wave.py` (2451 lignes) — WAVE, convergence, batch
-- `detection_api.py` (1583 lignes) — détection
-- `incident_admission.py` (1399 lignes) — admission incidents
+- `service.py` (2244 l.) — service HTTP/supervision
 
 ## 3. Interfaces et dépendances
 
@@ -127,9 +145,10 @@ Preuves → checkpoints → audit (indépendant de CORE/Gateway runtime)
 
 - **Source canonique**: `tvnv/axon-execution-mcp` `services/evidence_store/` (`contract.py`, `client.py`, `service.py`), plus `services/monitor/`.
 - **Consommateur**: `tvnv/axon-orchestrator` `evidence-store/`.
-- **Mécanisme**: `evidence-store/scripts/fetch-canonical.sh` matérialise les fichiers à un SHA CORE exact (`f2d2c564`) et vérifie chaque empreinte SHA-256 (`canonical.py`).
+- **Mécanisme**: `evidence-store/scripts/fetch-canonical.sh` matérialise les fichiers à un SHA CORE exact (pin full SHA #53) et vérifie chaque empreinte SHA-256 (`canonical.py`).
 - **Artefacts dérivés**: les copies dans `evidence-store/src/evidence_store/` sont générées au build/installation et gitignorées; elles ne sont plus maintenues séparément.
 - **Indépendance**: aucun appel runtime vers CORE; le service démarre avec ses artefacts installés.
+- **Packaging**: wheel #54 embarque les fichiers matérialisés.
 - **Mesure**: 6 implémentations maintenues → 3 (une par fichier); ~1258 lignes versionnées supprimées.
 
 ## 4ter. Décisions métier WAVE (T03, analyse sémantique)
@@ -144,45 +163,88 @@ Preuves → checkpoints → audit (indépendant de CORE/Gateway runtime)
 | Terminalité | CORE par moteur | 2 `_notify_wave_terminal` (ledgers distincts) | KEEP justifié |
 
 Primitives partagées: `wave_primitives.py` (`canonical_json`, `fingerprint`, `iso_now*`, `store_now`, `parse_iso`, `BATCH_TERMINAL_STATES`, `WAVE_BARRIER_TERMINAL_STATUSES`).
+Mesures: plafond 5 points de décision → 1; définitions de constante 2 → 1; fonctions dupliquées 6 → 0. Git T03: A `63fe75c3` +95/−98, B `a38362c6` +35/−45, C `ba89da3c` +20/−8; cumul +150/−151 (net −1, mutualisation par déplacement).
+
+## 4quater. Urbanisation CORE (T02)
+
+- **DELETE/MOVE horloge**: la duplication délibérée `coding_routes.now()` est supprimée; `time_utils.now()` (feuille) devient l'unique propriétaire, réutilisé par `store_support` et `coding_routes`. Le cycle `store -> two_agent_review -> coding_routes` est résolu sans changer le format des instants.
+- **MOVE CodingRoutesStore**: 18 méthodes réparties en 4 mixins (sélection/usage, orphelins, incidents, pins/déni). `coding_routes.py` 4068 → 3195 l. (−873, −21,5 %).
+- **MOVE TwoAgentReviewProtocol**: 53 méthodes réparties en 4 mixins (cycle de vie/budget/skills, progression fonctionnelle, vérification Git, rotation no-progress). `two_agent_review.py` 5176 → 3668 l. (−1508, −29,1 %). Les méthodes émettrices d'événements, `launch` et `_budgeted_context` restent dans le module protocolaire (oracles AST préservés).
+- **Compatibilité**: `psycopg`/`now` résolus au call-time dans les mixins de routes pour préserver les monkeypatches existants; re-exports dans les modules d'origine.
+- Git PR #1005 (squash `110cf837`): +2627/−2411 (net +216, en-têtes/imports des nouveaux modules).
+- Tests: ensemble FAILED/ERROR identique à `ba89da3c` (233 failed / 2708 passed / 37 errors, worktree séparé).
+
+## 4quinquies. Urbanisation OpenClaw (T04)
+
+- **MOVE main.py**: `openclaw_state.py` (validation, delivery, READ model mission, projection), `http_schemas.py` (modèles réponse), `openclaw_signals.py` (émission des événements Axon). `StartRequest`/`ContinueRequest` restent dans `main.py` (oracles structurels AST). `main.py` 2012 → 1333 l. (−679, −33,7 %).
+- **Acquis T04 précédents**: helpers purs OpenCode/OpenClaw/Kilo extraits (#95); Stabilizer `recovery.py` 2043 → 1570 l. (#131) et `delivery_evidence.py` extrait de `wave.py` (#132, `wave.py` 2451 → 2357 l.).
+- Git PR #96 (squash `00d1cb0`): +834/−756 (net +78). Stabilizer #132: +121/−99 (net +22).
+- Tests: ensemble FAILED/ERROR identique à `f8839456` (7 failed / 25 passed).
+
+## 4sexies. Urbanisation Gateway (T01)
+
+- **MOVE signaux de processus**: `gateway_process_signal.py` (180 l.) isole jetons d'identité PID, pgid, pidfd et kill borné; `_kill_process_tree` reste dans `gateway.py` pour préserver les patches des tests de sécurité.
+- `gateway.py`: 8238 → 7791 l. (−447, −5,4 %; cumulé 11715 → 7791, −33,5 %).
+- Git PR #82 (squash `15667d7`): +299/−273 (net +26).
+- Tests: ensemble FAILED identique à `ea84a24` (172 failed / 991 passed / 3 skipped).
 
 ## 5. Dette technique résiduelle
 
 ### CORE
-- `CodingRoutesStore` (persistance/admin, ~3400 lignes) dans `coding_routes.py`
-- `two_agent_review.py` (5146 lignes: protocol class, capsule, repair)
-- `execution_register.py`, `protocol_queue.py`, `store.py` (monolithes)
+- `execution_register.py`, `protocol_queue.py`, `store.py` (monolithes restants, périmètre non extrait dans cette mission)
+- `coding_routes.py` (3195 l.: API durable et orchestration) et `two_agent_review.py` (3668 l.: boucle `launch` et émission d'événements)
+- `CodingRoutesStore`/`TwoAgentReviewProtocol` conservent leurs responsabilités d'orchestration; mixins extraits pour les responsabilités périphériques
 
 ### Gateway
-- `gateway.py` (7915 lignes: notification, artifact, run store, process management)
+- `gateway.py` (7791 l.: notification, artifact, run store, process management)
 
 ### OpenClaw
-- `main.py` (1983 lignes)
-- `openclaw_client.py` (400 lignes, classe restante)
-- `kilo_client.py` (554 lignes, classe restante)
+- `main.py` (1333 l.: routes HTTP et orchestration de lancement/continuation)
+- Classes clientes restantes (`opencode_client.py` 1094 l., `kilo_client.py` 582 l., `openclaw_client.py` 446 l.) — helpers purs déjà extraits
 
 ### Stabilizer
-- `wave.py` (2451 lignes)
-- `detection_api.py` (1583 lignes)
-- `independent_supervision.py` (1156 lignes)
+- `wave.py` (2357 l.), `detection_api.py` (1583 l.), `service.py` (2244 l.), `independent_supervision.py`
 
 ### Transversal
-- Evidence Store: duplication potentielle à vérifier
-- Contrats et clients: à mutualiser
-- Notifications: à consolider
-- Référentiel architectural: ce document (v0.2)
+- Contrats et clients: mutualisations résiduelles à évaluer
+- Notifications: consolidation non entamée (hors périmètre prouvé)
+- Référentiel architectural: ce document (v0.4)
+- Zones UNKNOWN et qualification J1–J3 : différées, non mesurées
 
 ## 6. Statut T00–T05
 
 | Lot | Statut | Mesure |
 |---|---|---|
-| T00 | En cours | Baseline mesurée, duplication identifiée |
-| T01 | En cours | Gateway: 11715 → 7915 lignes (−32,4 %) |
-| T02 | En cours | CORE: coding_routes 7084 → 4034 (−43,1 %), two_agent_review 6200 → 5146 (−17,0 %) |
-| T03 | En cours | Mutualisation: modules extraits, re-exports |
-| T04 | En cours | OpenClaw: 3 adapters urbanisés, Stabilizer: recovery extraite |
-| T05 | En cours | Référentiel v0.2 créé, Evidence Store à mutualiser |
+| T00 | Traité (structurel) | Baseline mesurée, duplication identifiée |
+| T01 | Traité (structurel) | Gateway: `gateway.py` 11715 → 7791 l. (−33,5 %); test set identique |
+| T02 | Traité (structurel) | CORE: `coding_routes.py` 4068 → 3195 (−21,5 %), `two_agent_review.py` 5176 → 3668 (−29,1 %); cycle `now()` résolu; test set identique |
+| T03 | Traité (sémantique) | Décisions WAVE KEEP/DELETE/MERGE documentées; plafond 5→1; constantes 2→1; fonctions dupliquées 6→0 |
+| T04 | Traité (structurel) | OpenClaw `main.py` 2012 → 1333 l.; helpers clients extraits; Stabilizer `recovery.py`/`wave.py` réduits; test sets identiques |
+| T05 | Traité (structurel) | Référentiel v0.4; Evidence Store source canonique + pin SHA complet + wheel; bilan consolidé ci-dessous |
 
-## 7. Règles d'urbanisation (rappel)
+Aucune qualification fonctionnelle GREEN n'est déclarée; J1/J2/J3 restent différées. FREE FIRST 24/7, paid fermé, aucun budget modifié, aucun déploiement/runtime activé, NF historiques préservés (c1bc, 2b94).
+
+## 7. Bilan consolidé avant/après (T00–T05)
+
+| Composant | Fichier/module | Avant | Après | Écart | Mesure Git |
+|---|---|---|---|---|---|
+| CORE | `coding_routes.py` | 4068 | 3195 | −873 (−21,5 %) | PR #1005 +2627/−2411 (net +216, nouveaux modules inclus) |
+| CORE | `two_agent_review.py` | 5176 | 3668 | −1508 (−29,1 %) | idem PR #1005 |
+| CORE | `time_utils.py` | 0 | 15 | +15 | ADD propriétaire unique horloge |
+| Gateway | `gateway.py` | 11715 | 7791 | −3924 (−33,5 %) | PR #82 +299/−273 (net +26) |
+| Gateway | `gateway_process_signal.py` | 0 | 180 | +180 | MOVE T01 |
+| OpenClaw | `main.py` | 2012 | 1333 | −679 (−33,7 %) | PR #96 +834/−756 (net +78, nouveaux modules inclus) |
+| OpenClaw | `opencode_client.py` | 1900 | 1094 | −806 (−42,4 %) | #95 (acquis antérieur) |
+| OpenClaw | `openclaw_client.py` | 1743 | 446 | −1297 (−74,4 %) | #95 |
+| OpenClaw | `kilo_client.py` | 1235 | 582 | −653 (−52,9 %) | #95 |
+| Stabilizer | `recovery.py` | 2043 | 1570 | −473 (−23,2 %) | #131 + helpers |
+| Stabilizer | `wave.py` | 2451 | 2357 | −94 (−3,8 %) | #132 +121/−99 (net +22) |
+| Stabilizer | `delivery_evidence.py` | 0 | 116 | +116 | MOVE T04 |
+| Evidence Store | implémentations maintenues | 6 | 3 | −3 | ~1258 lignes versionnées supprimées |
+
+**Mesures non faites / limites** : les LOC et compteurs de duplication sont mesurés sur les SHAs cités; aucune mesure de performance runtime, de couverture fonctionnelle, de comportement concurrent en production ou de qualification J1–J3 n'a été produite. Les ensembles de tests FAILED/ERROR identiques constatent l'absence de régression observable sur les suites exécutées dans cet environnement (certains tests préexistants échouent pour raisons d'environnement). Aucune activation runtime, aucun déploiement, aucun changement de budget ou de gate payant.
+
+## 8. Règles d'urbanisation (rappel)
 
 1. SIMPLIFY FIRST: réduire la dette avant d'ajouter.
 2. DELETE FIRST: supprimer le code inutile avant de mutualiser.
@@ -202,6 +264,8 @@ Primitives partagées: `wave_primitives.py` (`canonical_json`, `fingerprint`, `i
 - v0.1 (dev): décision documentaire A1–A4 du 22/12/2026, cartographie READ_ONLY.
 - v0.1 (main, T05): cartographie structurelle et mesures.
 - v0.2: réconciliation sélective — A1–A4 préservées, mesures T05 intégrées, SHA actualisés.
+- v0.3: baselines intégrées, matrice des décisions WAVE T03, primitives partagées.
+- v0.4: urbanisation CORE T02, OpenClaw T04, Gateway T01, bilan consolidé avant/après, SHAs à jour.
 
 Source du relevé v0.1 dev : [RESULT READ_ONLY du 22/12/2026](https://github.com/tvnv/axon-orchestrator/issues/12#issuecomment-7937691385).
 Source du relevé T05 main : commit `d990f9e` sur main (Orchestrator).
