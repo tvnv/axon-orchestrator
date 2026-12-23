@@ -123,6 +123,15 @@ Observation → détection → diagnostic → récupération (SYBIL arbitre)
 Preuves → checkpoints → audit (indépendant de CORE/Gateway runtime)
 ```
 
+## 4bis. Evidence Store — source canonique et pinning (T05)
+
+- **Source canonique**: `tvnv/axon-execution-mcp` `services/evidence_store/` (`contract.py`, `client.py`, `service.py`), plus `services/monitor/`.
+- **Consommateur**: `tvnv/axon-orchestrator` `evidence-store/`.
+- **Mécanisme**: `evidence-store/scripts/fetch-canonical.sh` matérialise les fichiers à un SHA CORE exact (`f2d2c564`) et vérifie chaque empreinte SHA-256 (`canonical.py`).
+- **Artefacts dérivés**: les copies dans `evidence-store/src/evidence_store/` sont générées au build/installation et gitignorées; elles ne sont plus maintenues séparément.
+- **Indépendance**: aucun appel runtime vers CORE; le service démarre avec ses artefacts installés.
+- **Mesure**: 6 implémentations maintenues → 3 (une par fichier); ~1258 lignes versionnées supprimées.
+
 ## 5. Dette technique résiduelle
 
 ### CORE
