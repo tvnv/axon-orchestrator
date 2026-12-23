@@ -20,7 +20,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-${REPO_DIR}/vendor/axon-execution-mcp}"
 
 # The reviewed integration of #819 (P2 residual of #770), carried by dev.
-REVISION="f2d2c564"
+REVISION="f2d2c564657dd32b351b669e7dff649bffb957c3"
 # The review SHA named by the Genbutsu criteria of #45.
 REVIEW_REVISION="ba1cf9e84a42517354e241fa36119d407b0e47d6"
 

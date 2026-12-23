@@ -38,7 +38,7 @@ CANONICAL_REPOSITORY = "tvnv/axon-execution-mcp"
 #: #770); ``ba1cf9e8`` is the review SHA of that same integration, named by
 #: the Genbutsu criteria of #45.  Both carry byte-identical
 #: ``services/monitor`` files, which the digest pin below enforces.
-CANONICAL_REVISION = "f2d2c564"
+CANONICAL_REVISION = "f2d2c564657dd32b351b669e7dff649bffb957c3"
 CANONICAL_REVIEW_REVISION = "ba1cf9e84a42517354e241fa36119d407b0e47d6"
 
 #: SHA-256 of every canonical file the service is allowed to rely on.
