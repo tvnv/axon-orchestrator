@@ -57,6 +57,8 @@ CANONICAL_DIGESTS: dict[str, str] = {
         "f97041bcc57962a3e58a4c4753064a5ad32dc0a5798ea49c0cdefd474c884e2f",
     "services/evidence_store/client.py":
         "dccbb4052bc1d313f2ea811288bcec487ae98795cb14480c7c5813f83eea6af8",
+    "services/evidence_store/service.py":
+        "634d0fe9d3d4dc839a9aea3988498d9ef108b44218801c82b88cba286b304ab0",
 }
 
 #: Environment variable that pins the canonical checkout explicitly.
