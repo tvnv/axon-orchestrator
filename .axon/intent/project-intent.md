@@ -304,3 +304,19 @@ La finalité opérationnelle d'Axon est de **réduire la charge de supervision G
 **Escalade** : si le diagnostic révèle une décision fonctionnelle, un changement d'intention, une correction hors mandat ou une impossibilité crédible de récupération, présenter un dossier factuel à GPT + HITL ; ne pas inventer de décision. Le résultat terminal BLOCKED/FAILED n'efface jamais les livraisons ni la progression des issues.
 
 **Validation par usage obligatoire pour déclarer la stabilité** : injecter BLOCKED récupérable, FAILED récupérable, restart en cours de traitement, cas irrécupérable et exécutions concurrentes ; constater diagnostic sourcé, correction ou escalade pertinente, reprise effective sans HITL lorsque autorisée, absence de duplication, et poursuite des WAVE indépendantes. Répéter pour vérifier la stabilité. Mesurer récupération autonome / incidents récupérables, temps de récupération, interventions HITL et régressions. Tests PASS et états GREEN seuls ne suffisent pas. Cette décision prévaut sur toute confusion antérieure entre reviewer automatique et stabilisation technique.
+
+## Décision propriétaire — 23/12/2026 — T05 Transversal / Urbanisation T00–T05
+
+**Statut : APPROVED (intention et positionnement), UNASSESSED (couverture fonctionnelle complète).** Rattachement : Orchestrator #12 (GO NX), #42 (registre d'intentions), #45 (contrat d'exécution), Axon #5 (intentions), Axon #2 (WAVE). Ce pivot ne crée aucun nouveau composant ni mandat runtime.
+
+**Définition : T05 Transversal désigne la mutualisation des composants inter-dépôts, la consolidation des contrats et helpers, et l'actualisation du référentiel architectural canonique.** L'objectif est la réduction significative de la dette technique par élimination de duplication fonctionnelle et urbanisation réelle, pas le simple déplacement de code.
+
+- Référentiel canonique : `docs/AXON-ARCHITECTURE-BASELINE.md` v0.2 sur la branche `dev` (commit `b26b32a`). La version sur `main` (`393c769`) est redirigée vers la version canonique.
+- Rôles et propriétaires: CORE (mission/état/budget/admission/terminalité), Gateway (GPT→OpenCode standalone), OpenClaw (adaptateurs/faits techniques), Stabilizer/SYBIL (supervision/récupération), Evidence Store (preuves/checkpoints indépendants).
+- Modules extraits (cumulé): 13 (CORE) + 2 (Gateway) + 3 (OpenClaw) + 1 (Stabilizer) = 19 modules.
+- Mesure: coding_routes.py 7084→4034 (−43,1 %), two_agent_review.py 6200→5146 (−17,0 %), gateway.py 11715→7915 (−32,4 %), 3 adaptateurs OpenClaw urbanisés (−59,2 %), recovery.py 2043→1547 (−24,3 %).
+- Dette résiduelle: CodingRoutesStore (~3400 lignes), two_agent_review (5146 lignes), gateway (7915 lignes), main.py (1983 lignes), référentiel à enrichir.
+- Mutualisation T05: Evidence Store indépendance préservée, contrats/clients/notifications/helpers à consolider.
+- Aucun nouveau dépôt, service ou infrastructure sans nécessité démontrée.
+
+**Non-actions :** documentation et urbanisation uniquement ; aucun déploiement, aucune mutation DB/NF, aucune modification de budget, aucune interruption des missions en cours.
