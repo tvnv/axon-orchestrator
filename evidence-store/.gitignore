@@ -10,3 +10,4 @@ __pycache__/
 # Derived Evidence Store API files materialised from the canonical CORE
 # source by scripts/fetch-canonical.sh -- never maintained here.
 /src/evidence_store/contract.py
+/src/evidence_store/client.py
