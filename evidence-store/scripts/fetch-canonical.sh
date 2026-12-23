@@ -20,7 +20,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-${REPO_DIR}/vendor/axon-execution-mcp}"
 
 # The reviewed integration of #819 (P2 residual of #770), carried by dev.
-REVISION="65424da5d2d0efd58887c682a978475ae3ba9e50"
+REVISION="f2d2c564"
 # The review SHA named by the Genbutsu criteria of #45.
 REVIEW_REVISION="ba1cf9e84a42517354e241fa36119d407b0e47d6"
 
@@ -45,14 +45,14 @@ fi
 
 if [[ -n "${SOURCE_REPO}" ]]; then
   echo "[canonical] source mirror: ${SOURCE_REPO}"
-  git -C "${SOURCE_REPO}" archive "${REVISION}" services/__init__.py services/monitor \
+  git -C "${SOURCE_REPO}" archive "${REVISION}" services/__init__.py services/monitor services/evidence_store/contract.py \
     | tar -x -C "${WORK}"
 else
   echo "[canonical] source mirror: GitHub (network)"
   git init -q "${WORK}/repo"
   git -C "${WORK}/repo" remote add origin https://github.com/tvnv/axon-execution-mcp.git
   git -C "${WORK}/repo" fetch -q --depth 1 origin "${REVISION}"
-  git -C "${WORK}/repo" archive FETCH_HEAD services/__init__.py services/monitor \
+  git -C "${WORK}/repo" archive FETCH_HEAD services/__init__.py services/monitor services/evidence_store/contract.py \
     | tar -x -C "${WORK}"
 fi
 
@@ -65,6 +65,13 @@ rm -rf "${TARGET}"
 mkdir -p "${TARGET}"
 mv "${WORK}/services" "${TARGET}/services"
 
+# Materialise the derived Evidence Store API file(s) into the package source.
+# They are pinned by digest (see canonical.py) and never maintained here.
+DERIVED_SRC="${REPO_DIR}/src/evidence_store"
+mkdir -p "${DERIVED_SRC}"
+cp "${TARGET}/services/evidence_store/contract.py" "${DERIVED_SRC}/contract.py"
+echo "[canonical] materialised: ${DERIVED_SRC}/contract.py"
+
 # Verify the extracted bytes against the pin declared in the API.
 python3 - "${TARGET}" <<'PY'
 import hashlib
@@ -76,11 +83,13 @@ expected = {
     "services/__init__.py":
         "c3f13c40ae919ef292bd4f3ae9e0def01091576eab026e1ddd1f98834e8e5825",
     "services/monitor/__init__.py":
-        "8f3c4664c28c2ac082334a859f5390e72c2b5e515804847af5524a2844582d06",
+        "abc25fe6c7f413641d481a645eb364045a946fa5b55ccaf5117cdfff052e5db7",
     "services/monitor/contract.py":
         "048f0a482d351d1f999ada5467574bf1459ad5606ce2c5dd11afde2c9307fa07",
     "services/monitor/store.py":
         "de4e8240035af8f80c777a23bd8991eb12a47f4756f5c138c73447fed0a907cd",
+    "services/evidence_store/contract.py":
+        "f97041bcc57962a3e58a4c4753064a5ad32dc0a5798ea49c0cdefd474c884e2f",
 }
 for relative, digest in expected.items():
     path = root / relative
@@ -91,7 +100,7 @@ for relative, digest in expected.items():
         raise SystemExit(
             f"[canonical] FAILED: {relative} digest {actual} != pinned {digest}"
         )
-print("[canonical] verified: 4 files match the pinned digests")
+print("[canonical] verified: 5 files match the pinned digests")
 PY
 
 echo "[canonical] ready: ${TARGET}"
