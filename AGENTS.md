@@ -4,6 +4,8 @@
 
 The cross-Axon functional reference is `tvnv/axon-orchestrator:.axon/intent/project-intent.md` ([DEV](https://github.com/tvnv/axon-orchestrator/blob/dev/.axon/intent/project-intent.md), [release](https://github.com/tvnv/axon-orchestrator/blob/main/.axon/intent/project-intent.md)). Resolve the authorized integration ref or explicitly mandated immutable SHA, not the candidate PR's own modified oracle. Read only the relevant intent IDs, decisions, invariants and AC; resolve delegated sources at recorded SHAs. Record the registry SHA and intent_id@version in the task/review/RESULT. Historical conflicts are not silently resolved: use the latest applicable authorized decision and explicit mandate, or report material ambiguity.
 
+For new DEV mandates, apply the registry's dated **SIMPLIFY FIRST / DEBT CONTAINMENT (29/12/2026)** decision within existing cadrage, ACTOR/FIX, REVIEWER and WAVE RESULT. Reuse or remove proven obsolete paths before adding mechanisms; review only material architectural deltas with the agreed functional AC. This adds no automatic gate, dedicated review, role, runtime control or replay of an active mandate.
+
 For every requested functional or technical review:
 1. Establish applicable intentions, issue/Runbook AC, exclusions and independent registry SHA; establish exact remote reviewed SHA and diff.
 2. Compare actual behavior and relevant regressions against the contract. Use independent Git, targeted tests and real-use evidence when required; never infer functional satisfaction from a technical SUCCESS or agent narrative.
