@@ -1,17 +1,18 @@
 # AGENTS.md — Axon Orchestrator
 
-## Canonical intent registry — mandatory for cadrage and review
+## Contrat de développement DEV — 31/12/2026
+Lire [CONTEXT.md](CONTEXT.md), [FUNCTIONAL.md](FUNCTIONAL.md) et les intentions applicables du [registre canonique](.axon/intent/project-intent.md) sur le ref d'intégration autorisé, indépendamment du candidat examiné. Les arbitrages récents prévalent sur les prescriptions historiques incompatibles.
 
-The cross-Axon functional reference is `tvnv/axon-orchestrator:.axon/intent/project-intent.md` ([DEV](https://github.com/tvnv/axon-orchestrator/blob/dev/.axon/intent/project-intent.md), [release](https://github.com/tvnv/axon-orchestrator/blob/main/.axon/intent/project-intent.md)). Resolve the authorized integration ref or explicitly mandated immutable SHA, not the candidate PR's own modified oracle. Read only the relevant intent IDs, decisions, invariants and AC; resolve delegated sources at recorded SHAs. Record the registry SHA and intent_id@version in the task/review/RESULT. Historical conflicts are not silently resolved: use the latest applicable authorized decision and explicit mandate, or report material ambiguity.
+- Implémenter uniquement les comportements demandés ; aucune contrainte structurante inférée, aucun contrôle pour un problème inexistant, aucune anticipation de besoins futurs.
+- Choisir la solution minimalement suffisante ; préférer adaptation du processus ou des instructions à une automatisation inutile.
+- Mandat léger : intention, périmètre, KEEP, ADD/CHANGE, DELETE, AC, oracle, DONE ; omettre les champs sans objet. Aucun nouveau gate d'admission.
+- Construire les oracles fonctionnels avant modification. Les tests historiques ne font pas autorité ; reconstruire les tests obsolètes depuis la cible.
+- DELETE : démontrer le comportement sur baseline puis son absence sur cible (oracle négatif échoue puis réussit), sans faux succès par panne/masquage ; valider tous les scénarios DELETE et les KEEP concernés. Ne pas remplacer systématiquement.
+- ACTOR : autonomie technique, correction proportionnée, arrêt lorsque les AC sont atteints. Soumettre à GPT les ambiguïtés structurantes sans inventer de besoin.
+- REVIEWER : optionnel, read-only, ciblé sur la convergence ; distinguer preuves, défauts et inconnues ; ne pas préserver un comportement exclu ni introduire de nouvelles exigences. Son absence ne constitue pas un défaut.
+- FREE FIRST, low-cost privilégié, fallback payant autorisé ; pas de contrôle budgétaire générique bloquant. Ne pas renouveler implicitement un mandat historique.
+- Git : préserver les acquis, éviter doublons/rejeu, ZERO ORPHAN PR/BRANCH. RESULT Orchestrator #12 avec SHA, AC, preuves et résidus réels ; ne pas déclarer GREEN sans preuve pertinente.
+- DEV uniquement ; aucune autorisation implicite PROD ni exposition de secrets/données client. La perfection n'est pas recherchée.
 
-For new DEV mandates, apply the registry's dated **SIMPLIFY FIRST / DEBT CONTAINMENT (29/12/2026)** decision within existing cadrage, ACTOR/FIX, REVIEWER and WAVE RESULT. Reuse or remove proven obsolete paths before adding mechanisms; review only material architectural deltas with the agreed functional AC. This adds no automatic gate, dedicated review, role, runtime control or replay of an active mandate.
-
-For every requested functional or technical review:
-1. Establish applicable intentions, issue/Runbook AC, exclusions and independent registry SHA; establish exact remote reviewed SHA and diff.
-2. Compare actual behavior and relevant regressions against the contract. Use independent Git, targeted tests and real-use evidence when required; never infer functional satisfaction from a technical SUCCESS or agent narrative.
-3. Return intent ID/version, AC, evidence reference, PASS/FAIL/NOT TESTED, concrete file/symbol findings, severity and minimal residual correction. Distinguish proven defects from missing evidence and hypotheses.
-4. No functional GREEN if a required oracle is unavailable, material conflict unresolved, required proof missing or SHA discordant. Continue useful technical analysis, report AMBER/BLOCKED as appropriate; do not reopen acquired work without concrete risk.
-5. Reviewer remains read-only within its review mandate; never rewrite intentions to fit delivery, alter backlog or runtime, or launch correction unless separately authorized in a distinct role. Respect existing ACTOR/REVIEWER scheduling, convergence limits, branch protections, budget, fencing and anti-replay. This policy adds no automatic reviewer trigger or runtime admission gate.
-6. Cadrage may propose changes with provenance; only authorized decisions change canonical intentions. No implicit permission for main/PROD, spend or destructive action. Keep historical versions; never publish secrets or client data.
-
-Use the existing Axon skills and owner-channel contracts; #42 tracks MCP/Monitor/Studio integration. Git evidence and functional satisfaction remain distinct.
+## Provenance des instructions précédentes
+Les instructions antérieures restent consultables dans Git au blob 4977f8862b79a13683c160898ddb4ad61aba4a2c. Le présent contrat remplace leurs prescriptions DEV incompatibles ; les obligations compatibles de provenance, revue indépendante et autorisation restent applicables.

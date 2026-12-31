@@ -354,3 +354,8 @@ La finalité opérationnelle d'Axon est de **réduire la charge de supervision G
 - Aucun nouveau dépôt, service ou infrastructure sans nécessité démontrée.
 
 **Non-actions :** documentation et urbanisation uniquement ; aucun déploiement, aucune mutation DB/NF, aucune modification de budget, aucune interruption des missions en cours.
+
+
+## Décision propriétaire — 31/12/2026 — CFC / Context First
+
+Le [référentiel contextuel V1](../../CONTEXT.md) fixe le modèle DEV et prévaut sur les prescriptions historiques incompatibles. Le [référentiel fonctionnel V0](../../FUNCTIONAL.md) synthétise la cible sans remplacer les intentions détaillées compatibles ; les [instructions agents](../../AGENTS.md) traduisent ces décisions en règles de développement. Budget générique bloquant et revue obligatoire exclus. Aucun changement runtime, aucun nouveau GO, conformité UNASSESSED.
