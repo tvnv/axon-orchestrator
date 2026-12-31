@@ -359,3 +359,8 @@ La finalité opérationnelle d'Axon est de **réduire la charge de supervision G
 ## Décision propriétaire — 31/12/2026 — CFC / Context First
 
 Le [référentiel contextuel V1](../../CONTEXT.md) fixe le modèle DEV et prévaut sur les prescriptions historiques incompatibles. Le [référentiel fonctionnel V0](../../FUNCTIONAL.md) synthétise la cible sans remplacer les intentions détaillées compatibles ; les [instructions agents](../../AGENTS.md) traduisent ces décisions en règles de développement. Budget générique bloquant et revue obligatoire exclus. Aucun changement runtime, aucun nouveau GO, conformité UNASSESSED.
+
+
+## Décision propriétaire — 31/12/2026 — Skills agents composables V0
+
+Spécialiser les instructions selon trois axes indépendants : ACTOR/REVIEWER, TASK/WAVE, DEV/DELETE/CONVERGENCE. GPT compose le mandat ; revue optionnelle. Référence : [AGENTS.md](../../AGENTS.md) et [skills](../../skills). Aucun moteur, registre runtime, rôle logiciel ou gate supplémentaire. Qualification en usage réel UNASSESSED.

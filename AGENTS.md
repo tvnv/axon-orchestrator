@@ -14,5 +14,8 @@ Lire [CONTEXT.md](CONTEXT.md), [FUNCTIONAL.md](FUNCTIONAL.md) et les intentions 
 - Git : préserver les acquis, éviter doublons/rejeu, ZERO ORPHAN PR/BRANCH. RESULT Orchestrator #12 avec SHA, AC, preuves et résidus réels ; ne pas déclarer GREEN sans preuve pertinente.
 - DEV uniquement ; aucune autorisation implicite PROD ni exposition de secrets/données client. La perfection n'est pas recherchée.
 
+## Skills composables — V0
+GPT sélectionne les instructions utiles au mandat : posture [ACTOR](skills/actor/SKILL.md) ou [REVIEWER](skills/reviewer/SKILL.md), granularité [TASK](skills/task/SKILL.md) ou [WAVE](skills/wave/SKILL.md), nature [DEV](skills/dev/SKILL.md), [DELETE](skills/delete/SKILL.md) ou [CONVERGENCE](skills/convergence/SKILL.md). Ne charger que les skills pertinents ; aucune combinaison obligatoire ni moteur de sélection. Exemple : REVIEWER + WAVE + CONVERGENCE ; ACTOR + TASK + DELETE. DELETE prévaut sur les réflexes de préservation du legacy exclu. Les AC du mandat et la cible fonctionnelle gouvernent le verdict ; les skills ne les étendent pas. REVIEWER optionnel. Aucun nouveau gate.
+
 ## Provenance des instructions précédentes
 Les instructions antérieures restent consultables dans Git au blob 4977f8862b79a13683c160898ddb4ad61aba4a2c. Le présent contrat remplace leurs prescriptions DEV incompatibles ; les obligations compatibles de provenance, revue indépendante et autorisation restent applicables.
